@@ -70,6 +70,8 @@ function classifyDiagnosticLine(text: string, cls: string, echoed: boolean): Dia
 export interface PagerModalHooks {
   /** Gracz przejmuje wlasny pager; sesja pluginu konczy sie bez q. */
   onUserCommand: (command: string) => void;
+  /** Puste advance jest zgodne z odczytem i nie zmienia wlasciciela pagera. */
+  onCompatibleAdvance?: () => void;
   /** Komende czytania odrzucono, bo pager jest juz zamkniety. */
   onCommandDropped: () => void;
 }
@@ -363,6 +365,12 @@ export class DargothTransport implements Transport {
       } else if (!this.modalActive) {
         // Po zamknieciu modalu kazda komenda wraca do zwyklego klienta.
         return undefined;
+      } else if (this.pagerModal && this.pagerOpen && command.trim() === '') {
+        // Puste advance przechodzi oryginalnym kanalem dokladnie raz.
+        // Pozostaje zgodne z odczytem, wiec nie anuluje sesji ani nie
+        // uruchamia drugiej wysylki przez kolejke transportu.
+        this.pagerModal.onCompatibleAdvance?.();
+        return undefined;
       } else if (this.pagerModal && this.pagerOpen && isPagerCommand(command)) {
         const hooks = this.pagerModal;
         // Przejecie najpierw anuluje sesje, wiec PagerSession nie wysle
@@ -388,6 +396,15 @@ export class DargothTransport implements Transport {
    *  otwartego pagera, zanim sesja pluginu zdazy wyslac q. */
   private takeoverQueuedPagerCommand(): void {
     if (!this.pagerModal || this.pagerCloseSent) return;
+    let compatibleAdvance = false;
+    this.queue = this.queue.filter((command) => {
+      if (command.trim() !== '') return true;
+      compatibleAdvance = true;
+      return false;
+    });
+    // Wiele odlozonych pustych wejsc opisuje jedno zgodne przejscie.
+    // Nie odtwarzamy ich do gry i nie promujemy ich do przejecia.
+    if (compatibleAdvance) this.pagerModal.onCompatibleAdvance?.();
     const index = this.queue.findIndex(isPagerCommand);
     if (index < 0) return;
     const command = this.queue[index]!;

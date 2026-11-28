@@ -15,15 +15,25 @@ class PagerClient {
   hook: Hook | null = null;
   trigger: Trigger | null = null;
   reject: string | null = null;
+  deferNextBlankHook = false;
+  deferredBlankHook: Hook | null = null;
+  readonly visible: string[] = [];
 
   readonly api = {
     command: {
       send: async (command: string, echo = false): Promise<void> => {
-        const hooked = this.hook?.(command);
-        if (hooked === null) return;
-        const value = typeof hooked === 'string' ? hooked : command;
-        if (value === this.reject) throw new Error(`syntetyczne odrzucenie: ${value}`);
-        this.wire.push(value);
+        const currentHook = this.hook;
+        if (command === '' && this.deferNextBlankHook && currentHook) {
+          // Pierwotna komenda dociera raz; jej hook zostaje wywolany pozniej.
+          this.deferNextBlankHook = false;
+          this.deferredBlankHook = currentHook;
+        } else {
+          const hooked = currentHook?.(command);
+          if (hooked === null) return;
+          command = typeof hooked === 'string' ? hooked : command;
+        }
+        if (command === this.reject) throw new Error(`syntetyczne odrzucenie: ${command}`);
+        this.wire.push(command);
         this.wireEcho.push(echo);
       },
     },
@@ -50,33 +60,61 @@ class PagerClient {
   } as unknown as PluginApi;
 
   fire(text: string, cls = 'mail'): unknown {
-    return this.trigger?.({ text }, null, cls);
+    const result = this.trigger?.({ text }, null, cls);
+    if (result !== null) this.visible.push(text);
+    return result;
+  }
+
+  runDeferredBlankHook(): unknown {
+    const hook = this.deferredBlankHook;
+    this.deferredBlankHook = null;
+    assert.ok(hook, 'opozniony hook pustej komendy istnieje');
+    return hook('');
   }
 }
 
-function setup(client: PagerClient, timeoutMs = 60) {
+function setup(client: PagerClient, timeoutMs = 60, idleMs = 2) {
   const transport = new DargothTransport(client.api);
   transport.setOnline(true);
   transport.subscribe(() => {});
   let cancel = (): void => {};
-  const pager = new PagerSession(transport, {
+  let compatibleAdvance = (): void => {};
+  let cancellations = 0;
+  // Zmienna zamiast literalu przy konstrukcji zachowuje kompilacje testu
+  // takze przed rozszerzeniem produkcyjnego kontraktu sesji.
+  const pagerOptions = {
     timeoutMs,
-    idleMs: 2,
-    onCancel: (cb) => {
+    idleMs,
+    onCancel: (cb: () => void) => {
       cancel = cb;
       return () => {};
     },
-  });
-  transport.beginModal({
+    onCompatibleAdvance: (cb: () => void) => {
+      compatibleAdvance = cb;
+      return () => {
+        if (compatibleAdvance === cb) compatibleAdvance = () => {};
+      };
+    },
+  };
+  const pager = new PagerSession(transport, pagerOptions);
+  (transport as unknown as {
+    beginModal(options: { pager: {
+      onUserCommand: (command: string) => void;
+      onCommandDropped: () => void;
+      onCompatibleAdvance: () => void;
+    } }): void;
+  }).beginModal({
     pager: {
       onUserCommand: () => {
+        cancellations++;
         transport.setPlayerMailMode(true);
         cancel();
       },
       onCommandDropped: () => {},
+      onCompatibleAdvance: () => compatibleAdvance(),
     },
   });
-  return { transport, pager };
+  return { transport, pager, cancellations: () => cancellations };
 }
 
 function feedLetter(client: PagerClient, prompt: boolean): void {
@@ -89,6 +127,25 @@ function feedLetter(client: PagerClient, prompt: boolean): void {
   if (prompt) client.fire(PAGER_PROMPT);
 }
 
+function feedNextLetter(client: PagerClient): void {
+  client.fire('List : 2');
+  client.fire('Od   : Foo');
+  client.fire('Temat: kolejny syntetyczny');
+  client.fire('Data : Wt, 24 VIII 1999, 00:12:12');
+  client.fire('Tresc kolejnego listu.');
+  client.fire('[1-50 adefFhHmnqrsRux.!?-+<>] (aktualny: 2) -- ');
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const settle = <T>(promise: Promise<T>): Promise<Settled<T>> => promise.then(
+  (value) => ({ ok: true as const, value }),
+  (error) => ({ ok: false as const, error }),
+);
+
+async function drain(): Promise<void> {
+  for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 async function waitFor(predicate: () => boolean, label: string): Promise<void> {
   for (let i = 0; i < 100; i++) {
     if (predicate()) return;
@@ -96,6 +153,128 @@ async function waitFor(predicate: () => boolean, label: string): Promise<void> {
   }
   assert.fail(`Nie doczekano: ${label}`);
 }
+
+test('opozniony hook wlasnego advance: bez cancel, duplikatu i wycieku kolejnego listu', async () => {
+  const client = new PagerClient();
+  client.deferNextBlankHook = true;
+  const { transport, pager, cancellations } = setup(client, 500, 50);
+  let locked = true;
+  let settled = false;
+  transport.setGagPredicate(() => locked);
+  const operation = settle(pager.readLetter(1));
+  void operation.then(() => { settled = true; });
+  try {
+    await waitFor(() => client.wire.includes('przeczytaj list 1'), 'komenda odczytu przed odpowiedzia');
+    feedLetter(client, false);
+    await waitFor(() => client.deferredBlankHook !== null, 'wlasne puste advance');
+    transport.confirmPagerOpen();
+    client.runDeferredBlankHook();
+    await drain();
+    locked = !settled;
+
+    feedNextLetter(client);
+    await waitFor(() => client.wire.includes('q'), 'q po kolejnym liscie');
+    client.fire('> ', 'prompt');
+    await waitFor(() => settled, 'koniec odczytu');
+    locked = false;
+    const result = await operation;
+    assert.deepEqual({
+      ok: result.ok,
+      cancellations: cancellations(),
+      commands: client.wire,
+      nextBodyVisible: client.visible.includes('Tresc kolejnego listu.'),
+    }, {
+      ok: true,
+      cancellations: 0,
+      commands: ['przeczytaj list 1', '', 'q'],
+      nextBodyVisible: false,
+    });
+    if (result.ok) assert.deepEqual(result.value.letter.body, ['', 'Syntetyczna tresc.']);
+  } finally {
+    transport.dispose();
+  }
+});
+
+test('puste Enter gracza przechodzi raz i pozostaje zgodne z odczytem pluginu', async () => {
+  const client = new PagerClient();
+  const { transport, pager, cancellations } = setup(client, 500, 1000);
+  let locked = true;
+  let settled = false;
+  transport.setGagPredicate(() => locked);
+  const operation = settle(pager.readLetter(1));
+  void operation.then(() => { settled = true; });
+  try {
+    await waitFor(() => client.wire.includes('przeczytaj list 1'), 'komenda odczytu przed pustym Enter');
+    feedLetter(client, false);
+    transport.confirmPagerOpen();
+    await client.api.command.send('', true);
+    await drain();
+    locked = !settled;
+
+    feedNextLetter(client);
+    await waitFor(() => client.wire.includes('q'), 'q po pustym Enter');
+    client.fire('> ', 'prompt');
+    await waitFor(() => settled, 'koniec odczytu po pustym Enter');
+    locked = false;
+    const result = await operation;
+    assert.deepEqual({
+      ok: result.ok,
+      cancellations: cancellations(),
+      commands: client.wire,
+      echoes: client.wireEcho,
+      nextBodyVisible: client.visible.includes('Tresc kolejnego listu.'),
+    }, {
+      ok: true,
+      cancellations: 0,
+      commands: ['przeczytaj list 1', '', 'q'],
+      echoes: [false, true, false],
+      nextBodyVisible: false,
+    });
+  } finally {
+    transport.dispose();
+  }
+});
+
+test('odlozone puste advance jest scalone bez przejecia i dodatkowej wysylki', async () => {
+  const client = new PagerClient();
+  const { transport, pager, cancellations } = setup(client, 500, 1000);
+  let locked = true;
+  let settled = false;
+  transport.setGagPredicate(() => locked);
+  const operation = settle(pager.readLetter(1));
+  void operation.then(() => { settled = true; });
+  try {
+    await waitFor(() => client.wire.includes('przeczytaj list 1'), 'komenda odczytu przed odlozonym Enter');
+    await client.api.command.send('', true);
+    assert.equal(transport.modalQueueLength, 1, 'puste wejscie czeka na rozpoznanie pagera');
+    feedLetter(client, false);
+    transport.confirmPagerOpen();
+    await drain();
+    locked = !settled;
+
+    feedNextLetter(client);
+    await waitFor(() => client.wire.includes('q'), 'q po scaleniu advance');
+    client.fire('> ', 'prompt');
+    await waitFor(() => settled, 'koniec odczytu po scaleniu advance');
+    locked = false;
+    const result = await operation;
+    assert.deepEqual({
+      ok: result.ok,
+      cancellations: cancellations(),
+      commands: client.wire,
+      queued: transport.modalQueueLength,
+      nextBodyVisible: client.visible.includes('Tresc kolejnego listu.'),
+    }, {
+      ok: true,
+      cancellations: 0,
+      commands: ['przeczytaj list 1', 'q'],
+      queued: 0,
+      nextBodyVisible: false,
+    });
+  } finally {
+    transport.dispose();
+  }
+});
 
 for (const closeCommand of ['q', 'x'] as const) {
   test(`pager bez jawnego promptu: wczesne ${closeCommand} gracza jest jedynym zamknieciem`, async () => {

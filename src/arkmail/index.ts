@@ -523,12 +523,17 @@ export async function init(api: PluginApi) {
   let pendingOpen: { box: MailBox; entry: MailboxEntry; generation: number } | null = null;
   let archiveDownloadEta: DownloadEta | null = null;
   const cancelListeners = new Set<() => void>();
+  const compatibleAdvanceListeners = new Set<() => void>();
   const sessionOpts = {
     ...SESSION_OPTS,
     diagnostics: diagnostics ?? undefined,
     onCancel: (cb: () => void): (() => void) => {
       cancelListeners.add(cb);
       return () => cancelListeners.delete(cb);
+    },
+    onCompatibleAdvance: (cb: () => void): (() => void) => {
+      compatibleAdvanceListeners.add(cb);
+      return () => compatibleAdvanceListeners.delete(cb);
     },
   };
   // Fala 16j: linie pocztowe (cls 'mail') przychodzace pod blokada sesji
@@ -1200,6 +1205,9 @@ export async function init(api: PluginApi) {
         onUserCommand: (command) => {
           enterPlayerMailMode();
           if (/^(?:q|x)$/i.test(command.trim())) closePlayerMailModeLocally();
+        },
+        onCompatibleAdvance: () => {
+          for (const listener of [...compatibleAdvanceListeners]) listener();
         },
         onCommandDropped: () => notify(
           api,

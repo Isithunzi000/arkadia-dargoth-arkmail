@@ -304,6 +304,7 @@ export class PagerSession {
       let quietTimer: ReturnType<typeof setTimeout> | null = null;
       let graceTimer: ReturnType<typeof setTimeout> | null = null;
       let cancelUnsub: () => void = () => {};
+      let compatibleAdvanceUnsub: () => void = () => {};
       const cleanup = () => {
         done = true;
         clearTimeout(timer);
@@ -311,6 +312,7 @@ export class PagerSession {
         if (graceTimer) clearTimeout(graceTimer);
         if (loadRetryTimer) clearTimeout(loadRetryTimer);
         cancelUnsub();
+        compatibleAdvanceUnsub();
         session.close();
         this.opts.diagnostics?.record({
           category: 'session', action: 'session-close', outcome: 'finish',
@@ -722,6 +724,13 @@ export class PagerSession {
         armQuiet(); // cisza po akcji tez domyka (drugi prompt bywa niewidoczny)
       });
 
+      compatibleAdvanceUnsub = this.opts.onCompatibleAdvance?.(() => {
+        if (done || state !== 'letter' || !headersDone || ownAdvance) return;
+        // Zgodne puste wejscie moze otworzyc kolejny list tak samo jak
+        // wlasne advance. Zachowujemy granice wlasciwej tresci bez cancel.
+        ownAdvance = true;
+        bodyLengthAtLastAdvance = letter.body.length;
+      }) ?? (() => {});
       cancelUnsub = this.opts.onCancel?.(() => {
         actions?.onCancel?.();
         this.opts.diagnostics?.record({

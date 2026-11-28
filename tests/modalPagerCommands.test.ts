@@ -54,6 +54,7 @@ const PAGER_COMMANDS = [
 interface PagerHooks {
   onUserCommand: (command: string) => void;
   onCommandDropped: () => void;
+  onCompatibleAdvance?: () => void;
 }
 
 function beginPagerModal(transport: DargothTransport, pager: PagerHooks): void {
@@ -81,11 +82,13 @@ test('modal pagera: kazda komenda czytania trafia raz do otwartego pagera jako k
     transport.subscribe((line) => seen.push(line));
     let takeovers = 0;
     const takenCommands: string[] = [];
+    let compatibleAdvances = 0;
     let dropped = 0;
     try {
       beginPagerModal(transport, {
         onUserCommand: (command) => { takeovers++; takenCommands.push(command); },
         onCommandDropped: () => { dropped++; },
+        onCompatibleAdvance: () => { compatibleAdvances++; },
       });
       f.fire(PAGER_PROMPT, 'mail');
       await f.api.command.send(command, true);
@@ -95,8 +98,10 @@ test('modal pagera: kazda komenda czytania trafia raz do otwartego pagera jako k
         [{ command, echo: true }],
         `otwarty pager: ${JSON.stringify(command)}`,
       );
-      assert.equal(takeovers, 1, `jedno przejecie: ${JSON.stringify(command)}`);
-      assert.deepEqual(takenCommands, [command], `tresc przejetej komendy: ${JSON.stringify(command)}`);
+      const compatible = command === '';
+      assert.equal(takeovers, compatible ? 0 : 1, `przejecie tylko dla niezgodnej komendy: ${JSON.stringify(command)}`);
+      assert.deepEqual(takenCommands, compatible ? [] : [command], `tresc przejetej komendy: ${JSON.stringify(command)}`);
+      assert.equal(compatibleAdvances, compatible ? 1 : 0, `puste advance bez przejecia: ${JSON.stringify(command)}`);
       assert.equal(dropped, 0, `brak odrzucenia: ${JSON.stringify(command)}`);
       const echo = command === '' ? '→ ' : `→ ${command}`;
       seen.length = 0;

@@ -44,6 +44,8 @@ export interface SessionOptions {
   idleMs?: number;
   /** Rejestracja natychmiastowego anulowania przy zmianie polaczenia. */
   onCancel?: (cb: () => void) => () => void;
+  /** Rejestracja pustego advance zgodnego z biezacym odczytem pagera. */
+  onCompatibleAdvance?: (cb: () => void) => () => void;
   /** Opcjonalny, wylacznie ulotny dziennik bezpiecznych zdarzen. */
   diagnostics?: DiagnosticsLog;
 }
