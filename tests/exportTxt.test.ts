@@ -229,14 +229,16 @@ function replayLetter(
   numer: number,
   subject: string,
   body: string,
-  headers: { to?: string; cc?: string } = {},
+  headers: { to?: string; cc?: string; ccHeader?: 'DW' | 'UDW' } = {},
 ): void {
   const { f } = h;
   f.fire(`List : ${numer}`, 'mail');
   f.fire('Od   : Corge', 'mail');
   f.fire(`Temat: ${subject}`, 'mail');
   if (headers.to !== undefined) f.fire(`Do   : ${headers.to}`, 'mail');
-  if (headers.cc !== undefined) f.fire(`DW   : ${headers.cc}`, 'mail');
+  if (headers.cc !== undefined) {
+    f.fire(`${headers.ccHeader === 'UDW' ? 'UDW  ' : 'DW   '}: ${headers.cc}`, 'mail');
+  }
   f.fire('Data : Wt, 24 VIII 1999, 00:11:12', 'mail');
   f.fire('', 'mail');
   f.fire(body, 'mail');
@@ -244,7 +246,7 @@ function replayLetter(
   f.fire('> ', 'prompt');
 }
 
-test('widok listu: Zapisz list TXT pobiera plik o tresci jak na ekranie', async () => {
+test('widok listu: UDW jest zachowane jako DW przy zapisie TXT', async () => {
   const h = await startHarness();
   const { f } = h;
   setDownloadImpl((name, data) => captured.push({ name, data }));
@@ -266,7 +268,7 @@ test('widok listu: Zapisz list TXT pobiera plik o tresci jak na ekranie', async 
     f.fire('Nadawca: Corge                       Wt, 24 VIII 1999, 00:11:12', 'mail');
     f.fire('> ', 'prompt');
     await waitRt(() => f.sent.includes('przeczytaj list 1'), 'odczyt');
-    replayLetter(h, 1, 'najnowszy', 'Tresc pierwszego.', { to: 'Waldo', cc: 'Bar' });
+    replayLetter(h, 1, 'najnowszy', 'Tresc pierwszego.', { to: 'Waldo', cc: 'Bar', ccHeader: 'UDW' });
     await waitRt(() => !!h.content.querySelector('.arkmail-export-letter'), 'przycisk eksportu');
 
     const base = f.sent.length;

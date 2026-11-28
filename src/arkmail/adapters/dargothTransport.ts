@@ -58,7 +58,7 @@ function classifyDiagnosticLine(text: string, cls: string, echoed: boolean): Dia
   if (echoed) return 'echo';
   if (extractPagerPrompt(text)) return 'pager-prompt';
   if (cls === 'prompt' || isPromptLine(text)) return 'prompt';
-  if (/^(?:Od|Do|DW|Temat|Data):/i.test(text.trim())) return 'letter-header';
+  if (/^(?:Od|Do|DW|UDW|Temat|Data)\s*:/i.test(text.trim())) return 'letter-header';
   if (/^Listy\s+(?:odebrane|wyslane)/i.test(text.trim())) return 'listing-header';
   if (/^\s*\d+[.)]/.test(text)) return 'listing-entry';
   if (/^Nie\s+(?:masz|znaleziono)/i.test(text.trim())) return 'empty-listing';

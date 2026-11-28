@@ -157,11 +157,11 @@ function replayListing(h: Harness, entries: readonly MailboxEntry[] = [PAGE[0]!]
   h.f.fire('> ', 'prompt');
 }
 
-function replayLetter(h: Harness, number = 3): void {
+function replayLetter(h: Harness, number = 3, ccHeader: 'DW' | 'UDW' = 'DW'): void {
   h.f.fire(`List : ${number}`, 'mail');
   h.f.fire('Od   : Nadawca', 'mail');
   h.f.fire('Do   : Foo, Pierwszy', 'mail');
-  h.f.fire('DW   : Trzeci', 'mail');
+  h.f.fire(`${ccHeader === 'UDW' ? 'UDW  ' : 'DW   '}: Trzeci`, 'mail');
   h.f.fire('Temat: Syntetyczny temat', 'mail');
   h.f.fire(`Data : ${DATE_RAW}`, 'mail');
   h.f.fire('', 'mail');
@@ -396,7 +396,7 @@ test('reply-all: blad trwalego zapisu nie daje prefillu ani trwalego kompletu', 
   }
 });
 
-test('reply-all: odzyskane naglowki respektuja Tylko DW, a cytat pochodzi z tego samego otwartego rekordu', async () => {
+test('reply-all: odzyskane UDW respektuje Tylko DW, a cytat pochodzi z tego samego otwartego rekordu', async () => {
   const h = await startHarness({ archive: [record()] });
   try {
     await openCached(h);
@@ -407,14 +407,16 @@ test('reply-all: odzyskane naglowki respektuja Tylko DW, a cytat pochodzi z tego
     );
     replayListing(h);
     await waitRt(() => h.f.sent.includes('przeczytaj list 3'), 'odczyt dla Tylko DW');
-    replayLetter(h);
+    replayLetter(h, 3, 'UDW');
     await waitRt(() => {
       const element = h.content.querySelector('[data-field="adresat"]') as Field | null;
       return element?.value === 'Trzeci';
-    }, 'oryginalne DW jako Adresat');
+    }, 'oryginalne UDW jako Adresat');
     assert.equal(field(h, 'dw').value, '');
     assert.equal(field(h, 'temat').value, 'Odp: Syntetyczny temat');
     assert.equal(field(h, 'tresc').value, `\n\n---\n${BODY}\n---`);
+    const saved = await readBack();
+    assert.equal(saved[TARGET_ID]?.headers?.cc, 'Trzeci', 'UDW zapisane trwale jako DW');
     assert.equal(h.f.sent.filter((command) => command === 'przeczytaj list 3').length, 1);
     assert.ok(!h.f.sent.some((command) => command === 'napisz list'), 'prefill nie wysyla listu');
   } finally {

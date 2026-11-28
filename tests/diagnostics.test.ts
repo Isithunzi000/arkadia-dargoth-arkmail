@@ -133,6 +133,11 @@ test('diagnostyka: kazda linia ma bezpieczne zdarzenie przed gagowaniem', () => 
   assert.equal(line.lineClass, 'mail');
   assert.equal(line.length, secret.length);
   assert.equal(line.gagged, true);
+  for (const header of ['UDW  : KontrolnyKontakt', 'DW   : KontrolnyKontakt']) {
+    trigger!({ text: header }, null, 'mail');
+    const lines = log.snapshot().filter((event) => event.action === 'line');
+    assert.equal(lines[lines.length - 1]?.lineKind, 'letter-header');
+  }
   assertAnonymous(log.renderText());
   session.close();
   transport.dispose();

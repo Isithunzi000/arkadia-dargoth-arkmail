@@ -145,7 +145,7 @@ const LETTER_HEADER_RES: Array<{ re: RegExp; field: LetterHeaderLine['field'] }>
   { re: /^Od\s*: ?(.+)$/, field: 'od' },
   { re: /^Temat\s*: ?(.+)$/, field: 'temat' },
   { re: /^Do\s*: ?(.*)$/, field: 'do' },
-  { re: /^DW\s*: ?(.+)$/, field: 'dw' },
+  { re: /^(?:DW|UDW)\s*: ?(.+)$/, field: 'dw' },
   { re: /^Data\s*: ?(.+)$/, field: 'data' },
 ];
 

@@ -81,6 +81,25 @@ test('odczyt bez widocznego promptu pagera: q wymaga potwierdzenia zwyklym promp
   );
 });
 
+test('odczyt naglowka UDW: kompletny list zachowuje odbiorce DW', async () => {
+  const t = new MockTransport();
+  const s = new PagerSession(t, OPTS);
+  const op = settle(s.readLetter(1));
+  await t.replay([
+    ...FRAMED_LETTER.map((line) => line.text === 'DW   : Bar'
+      ? { ...line, text: 'UDW  : Trzeci' }
+      : line),
+    { cls: 'mail', text: '[1-50 adefFhHmnqrsRux.!?-+<>] (aktualny: 1) -- ' },
+    { cls: 'prompt', text: '> ' },
+  ]);
+  const out = await op;
+  assert.ok(out.ok, 'odczyt z UDW rozwiazany po potwierdzonym zamknieciu');
+  if (!out.ok) return;
+  assert.equal(out.value.letter.from, 'Gracz');
+  assert.equal(out.value.letter.to, 'Waldo');
+  assert.equal(out.value.letter.cc, 'Trzeci');
+});
+
 /** Naglowki listu jak w FRAMED_LETTER, bez ramki. */
 const PLAIN_HEADERS: ProtoLine[] = [
   { cls: 'mail', text: 'List : 1' },
