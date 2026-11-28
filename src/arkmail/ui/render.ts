@@ -9,6 +9,7 @@
 
 import type { MailBox } from '../core/protocol/types.js';
 import type { MailboxEntry } from '../core/session/mailbox.js';
+import type { DiagnosticsLog } from '../core/diagnostics.js';
 import {
   fromISODate,
   isValidPersonName,
@@ -233,6 +234,7 @@ export function mountMailUi(
   container: HTMLElement,
   store: MailUiStore,
   handlers: MailUiHandlers,
+  diagnostics?: DiagnosticsLog,
 ): () => void {
   const doc = container.ownerDocument;
 // Zgloszenie 2026-11-05 (F4c): pola tekstowe na natywnych klasach klienta
@@ -1375,6 +1377,11 @@ const filterClearClass = (viewClass?: string): string =>
       composeDraft.dw = prefill.dw;
       composeDraft.temat = quote ? `Odp: ${l.subject}` : '';
       composeDraft.tresc = quote ? `\n\n---\n${l.body.join('\n')}\n---` : '';
+      diagnostics?.record({
+        category: 'view', action: 'reply-all', outcome: 'ok', box: l.box,
+        number: l.number, quoted: quote, hasCc: prefill.dw.length > 0,
+        hasSubject: composeDraft.temat.length > 0, hasBody: composeDraft.tresc.length > 0,
+      });
       store.setTab('napisz');
     };
     const replyTo = (): void => {
@@ -1383,6 +1390,10 @@ const filterClearClass = (viewClass?: string): string =>
       composeDraft.dw = '';
       composeDraft.temat = '';
       composeDraft.tresc = '';
+      diagnostics?.record({
+        category: 'view', action: 'reply', outcome: 'ok', box: l.box,
+        number: l.number, quoted: false, hasCc: false,
+      });
       store.setTab('napisz');
     };
     const replyAllTo = (scope: ReplyAllScope, quote: boolean): void => {
@@ -1523,6 +1534,11 @@ const filterClearClass = (viewClass?: string): string =>
         composeDraft.dw = '';
         composeDraft.temat = `Odp: ${l.subject}`;
         composeDraft.tresc = `\n\n---\n${l.body.join('\n')}\n---`;
+        diagnostics?.record({
+          category: 'view', action: 'quote', outcome: 'ok', box: l.box,
+          number: l.number, quoted: true, hasCc: false,
+          bodyLines: l.body.length,
+        });
         store.setTab('napisz');
       });
     } else {
@@ -1702,6 +1718,7 @@ const filterClearClass = (viewClass?: string): string =>
       composeDraft.temat = '';
       composeDraft.dw = '';
       composeDraft.tresc = '';
+      diagnostics?.record({ category: 'compose', action: 'draft', outcome: 'ok' });
     }
     const pane = doc.createElement('div');
     pane.className = 'arkmail-pane arkmail-form';

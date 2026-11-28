@@ -28,6 +28,7 @@ import { AmbiguousResponseError, MailCommandError } from './errors.js';
 import type { ProtoLine, Transport } from './transport.js';
 import type { SessionOptions } from './mailbox.js';
 import { DEFAULT_IDLE_FLUSH_MS, LISTS_LOADING_RETRY_MS } from './mailbox.js';
+import type { DiagnosticReason } from '../diagnostics.js';
 
 /** Minimalny czas grace przy zamykaniu sesji pagera (ms). */
 const CLOSE_GRACE_MS = 400;
@@ -136,7 +137,7 @@ export class PagerSession {
    * zamiast wisiec do timeoutu z otwartym pagerem serwera.
    */
   readLetter(numer: number, shouldAbort?: () => boolean): Promise<ReadResult> {
-    return this.run(numer, () => null, (letter, pager) => ({ letter, pager }), shouldAbort);
+    return this.run(numer, 'read', () => null, (letter, pager) => ({ letter, pager }), shouldAbort);
   }
 
   deleteLetters(numer: number, zakres: string, shouldAbort?: () => boolean): Promise<DeleteResult> {
@@ -168,6 +169,7 @@ export class PagerSession {
     };
     return this.run(
       numer,
+      'delete',
       (ctx) => {
         const withdraw = (): void => {
           if (deleteSent && !selectionAccepted) ctx.send(`u ${rangeOf([...requested, ...selectedNumbers])}`);
@@ -220,6 +222,7 @@ export class PagerSession {
     let dwAnswered = false;
     return this.run(
       numer,
+      'forward',
       (ctx) => ({
         onPager: () => ctx.send(`f ${adresat}`),
         onLine: (line: ProtoLine) => {
@@ -256,6 +259,7 @@ export class PagerSession {
    */
   private run<T>(
     numer: number,
+    diagnosticAction: 'read' | 'delete' | 'forward',
     makeActions: (ctx: { send: (l: string) => void }) => {
       onPager?: () => void;
       onLine?: (line: ProtoLine) => 'close' | undefined;
@@ -267,6 +271,7 @@ export class PagerSession {
     build: (letter: LetterContent, pager: PagerPrompt) => T,
     shouldAbort?: () => boolean,
   ): Promise<T> {
+    const operation = this.opts.diagnostics?.nextOperation('pager', diagnosticAction, { number: numer });
     return new Promise((resolve, reject) => {
       const session = this.transport.openSession();
       const letter: LetterContent = {
@@ -307,9 +312,23 @@ export class PagerSession {
         if (loadRetryTimer) clearTimeout(loadRetryTimer);
         cancelUnsub();
         session.close();
+        this.opts.diagnostics?.record({
+          category: 'session', action: 'session-close', outcome: 'finish',
+          session: session.id, generation: session.generation, operation,
+        });
       };
       const fail = (error: unknown): void => {
         if (done) return;
+        const reason: DiagnosticReason = error instanceof AmbiguousResponseError
+          ? 'ambiguous'
+          : error instanceof MailCommandError
+            ? 'invalid-number'
+            : 'transport';
+        this.opts.diagnostics?.record({
+          category: 'pager', action: 'result', outcome: 'error', reason,
+          operation, session: session.id, number: numer, received: letter.number,
+          count: letter.body.length, attempts: advances,
+        });
         const confirmedPager = state === 'pager' || state === 'closing' ||
           pagerFired || idleOpened || headersDone;
         if (confirmedPager) suspectPagerOrphan(session.generation);
@@ -331,6 +350,18 @@ export class PagerSession {
       /** Fala 17a: Przerwij w trakcie sesji (shouldAbort z zewnnatrz). */
       let aborted = false;
       const finish = (confirmed = true) => {
+        this.opts.diagnostics?.record({
+          category: 'pager', action: 'result',
+          outcome: aborted ? 'cancel' : ambiguous !== null ? 'error' : 'ok',
+          reason: aborted ? 'cancelled' : ambiguous !== null ? 'ambiguous' : undefined,
+          operation, session: session.id, number: numer, received: letter.number,
+          page: pager.current, count: pager.hi, bodyLines: letter.body.length,
+          length: letter.body.reduce((sum, line) => sum + line.length, 0),
+          hasFrom: letter.from.length > 0, hasTo: letter.to.length > 0,
+          hasCc: letter.cc !== null && letter.cc.length > 0,
+          hasSubject: letter.subject.length > 0, hasBody: letter.body.length > 0,
+          hasDate: letter.date !== null, attempts: advances,
+        });
         cleanup();
         if (aborted) {
           reject(new Error(`pager session list ${numer}: przerwano`));
@@ -592,6 +623,10 @@ export class PagerSession {
               return;
             }
             ambiguous = `prompt pagera list ${pp.current} podczas odczytu ${numer}`;
+            this.opts.diagnostics?.record({
+              category: 'pager', action: 'prompt', outcome: 'error', reason: 'mismatch',
+              operation, session: session.id, requested: numer, received: pp.current,
+            });
             // Bez wlasnego przejscia niezgodny numer nie dowodzi, ze to
             // nasz pager. Nie wolno zamykac go automatycznie. Konczymy tylko
             // biezaca operacje; kolejna sesja pozostaje niezalezna.
@@ -600,6 +635,10 @@ export class PagerSession {
             return;
           }
           if (actions === null && state === 'letter' && !headersDone) {
+            this.opts.diagnostics?.record({
+              category: 'pager', action: 'prompt', outcome: 'error', reason: 'ambiguous',
+              operation, session: session.id, requested: numer, received: pp.current,
+            });
             // Czysty odczyt: zgodny numer nie zastepuje naglowkow. To moze
             // byc cudzy pager; bez q i bez pustej tresci jako sukcesu.
             // Operacje delete/forward moga zaczac od samego promptu pagera.
@@ -634,6 +673,16 @@ export class PagerSession {
         if (state === 'letter' && !headersDone) {
           const h = parseLetterHeaderLine(line.text);
           if (h) {
+            this.opts.diagnostics?.record({
+              category: 'pager', action: 'header', outcome: 'pass',
+              operation, session: session.id, number: numer,
+              received: h.field === 'numer' ? Number(h.value) : undefined,
+              hasFrom: h.field === 'od' ? true : undefined,
+              hasTo: h.field === 'do' ? true : undefined,
+              hasCc: h.field === 'dw' ? true : undefined,
+              hasSubject: h.field === 'temat' ? true : undefined,
+              hasDate: h.field === 'data' ? true : undefined,
+            });
             if (h.field === 'numer') {
               const received = Number(h.value);
               if (received !== numer) {
@@ -675,6 +724,10 @@ export class PagerSession {
 
       cancelUnsub = this.opts.onCancel?.(() => {
         actions?.onCancel?.();
+        this.opts.diagnostics?.record({
+          category: 'pager', action: 'result', outcome: 'cancel', reason: 'cancelled',
+          operation, session: session.id, number: numer, received: letter.number,
+        });
         cleanup();
         reject(new Error('operacja anulowana'));
       }) ?? (() => {});

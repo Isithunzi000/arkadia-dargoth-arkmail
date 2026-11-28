@@ -44,6 +44,12 @@ export class EditorSession {
   ) {}
 
   send(input: ComposeInput): Promise<ComposeOutcome> {
+    const operation = this.opts.diagnostics?.nextOperation('editor', 'compose', {
+      hasCc: (input.dw ?? '').length > 0,
+      hasSubject: input.temat.length > 0,
+      bodyLines: input.linie.length,
+      length: input.linie.reduce((sum, line) => sum + line.length, 0),
+    });
     return new Promise((resolve, reject) => {
       const session = this.transport.openSession();
       let stage: Stage = 'adresat';
@@ -65,13 +71,28 @@ export class EditorSession {
         cancelUnsub();
         unsub();
         session.close();
+        this.opts.diagnostics?.record({
+          category: 'session', action: 'session-close', outcome: 'finish',
+          session: session.id, generation: session.generation, operation,
+        });
       };
       const finish = (r: ComposeOutcome) => {
+        this.opts.diagnostics?.record({
+          category: 'editor', action: 'result',
+          outcome: r.result === 'blad' ? 'error' : r.result === 'zaniechany' ? 'cancel' : 'ok',
+          reason: r.result === 'blad' ? (r.error.kind === 'timeout' ? 'timeout' : 'validation') : undefined,
+          operation, session: session.id, hasCc: dw.length > 0,
+          hasSubject: input.temat.length > 0, bodyLines: input.linie.length,
+        });
         cleanup();
         resolve(r);
       };
       const fail = (error: unknown) => {
         if (done) return;
+        this.opts.diagnostics?.record({
+          category: 'editor', action: 'result', outcome: 'error', reason: 'transport',
+          operation, session: session.id,
+        });
         cleanup();
         reject(error);
       };
@@ -122,6 +143,10 @@ export class EditorSession {
           const cur = order.indexOf(stage);
           if (idx < cur) continue;
           stage = order[idx + 1] ?? 'tresc';
+          this.opts.diagnostics?.record({
+            category: 'editor', action: 'stage', outcome: 'ok', operation,
+            session: session.id, count: idx + 1, hasCc: dw.length > 0,
+          });
           if (c === 'temat') await sendLine(input.temat);
           else if (c === 'dw') await sendLine(dw);
         }

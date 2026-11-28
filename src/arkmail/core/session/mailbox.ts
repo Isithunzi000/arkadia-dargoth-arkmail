@@ -28,6 +28,7 @@ import { isEchoLine, isPromptLine } from './lines.js';
 import { clearPagerOrphan, isPagerOrphanSuspected } from './orphanPager.js';
 import { AmbiguousResponseError, UnknownPagerError } from './errors.js';
 import type { ProtoLine, Transport } from './transport.js';
+import type { DiagnosticReason, DiagnosticsLog } from '../diagnostics.js';
 
 /** Linie-bledy serwera przerywajace transakcje (log 2026-10-17/18). */
 const MAIL_ERROR_RE = /^Data zostala podana w zlym formacie\./;
@@ -43,6 +44,8 @@ export interface SessionOptions {
   idleMs?: number;
   /** Rejestracja natychmiastowego anulowania przy zmianie polaczenia. */
   onCancel?: (cb: () => void) => () => void;
+  /** Opcjonalny, wylacznie ulotny dziennik bezpiecznych zdarzen. */
+  diagnostics?: DiagnosticsLog;
 }
 
 /**
@@ -127,6 +130,10 @@ export class MailboxSession {
     command?: string,
     options?: { filtered?: boolean },
   ): Promise<MailboxResult> {
+    const operation = this.opts.diagnostics?.nextOperation('mailbox', 'fetch', {
+      box,
+      filtered: options?.filtered === true,
+    });
     return new Promise((resolve, reject) => {
       const session = this.transport.openSession();
       const cmd = command ?? `listy ${box}`;
@@ -151,9 +158,22 @@ export class MailboxSession {
         if (loadRetryTimer) clearTimeout(loadRetryTimer);
         cancelUnsub();
         session.close();
+        this.opts.diagnostics?.record({
+          category: 'session', action: 'session-close', outcome: 'finish',
+          session: session.id, generation: session.generation, operation,
+        });
       };
       const fail = (error: unknown): void => {
         if (done) return;
+        const reason: DiagnosticReason = error instanceof UnknownPagerError
+          ? 'unknown-pager'
+          : error instanceof AmbiguousResponseError
+            ? 'ambiguous'
+            : 'transport';
+        this.opts.diagnostics?.record({
+          category: 'mailbox', action: 'result', outcome: 'error', reason,
+          box, operation, session: session.id, count: entries.length,
+        });
         // Blad konczy wylacznie biezaca sesje; kolejna operacja jest niezalezna.
         cleanup();
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -169,6 +189,11 @@ export class MailboxSession {
         }
       };
       const finish = (r: MailboxResult) => {
+        this.opts.diagnostics?.record({
+          category: 'mailbox', action: 'result', outcome: 'ok', box, operation,
+          session: session.id, filtered: options?.filtered === true,
+          count: r.kind === 'lista' ? r.entries.length : 0,
+        });
         cleanup();
         // Listing doszedl = komendy docieraja do serwera, sieroty nie ma.
         // Zdejmij podejrzenie wylacznie w tej generacji polaczenia.
@@ -184,6 +209,10 @@ export class MailboxSession {
       };
 
       const timer = setTimeout(() => {
+        this.opts.diagnostics?.record({
+          category: 'mailbox', action: 'result', outcome: 'timeout', reason: 'timeout',
+          box, operation, session: session.id, count: entries.length,
+        });
         cleanup();
         reject(new Error(`timeout: mailbox fetch ${box}`));
       }, this.opts.timeoutMs);

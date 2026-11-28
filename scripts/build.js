@@ -21,6 +21,7 @@ if (!zips.length) {
 // wersji z nazwy zipa (nie alfabetyczne - "1_8_20" > "1_8_15" mimo ze
 // alfabetycznie odwrotnie). Budowany jest wylacznie najnowszy zip per plugin.
 function splitZip(zip) {
+    if (/_debug_\d+\.zip$/.test(zip)) return null;
     const m = zip.match(/^(.+?)_(\d+(?:_\d+)*)\.zip$/);
     if (!m) return null;
     return { name: m[1], ver: m[2].split("_").map(Number) };

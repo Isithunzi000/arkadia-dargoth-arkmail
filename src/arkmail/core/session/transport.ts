@@ -65,6 +65,14 @@ export class SessionScopeRegistry {
     return this.sessions.size > 0;
   }
 
+  get activeId(): number | undefined {
+    return this.sessions.values().next().value?.id;
+  }
+
+  get currentGeneration(): number {
+    return this.generation;
+  }
+
   openSession(): SessionScope {
     // Jeden uporzadkowany kanal odpowiedzi nie moze karmic dwoch transakcji.
     // Lokalny identyfikator nie rozstrzyga, ktorej z nich odpowiada serwer.

@@ -5,8 +5,8 @@
  * PLUGIN_BUILD_DATE nadpisuje scripts/stamp_build_date.py przy release.
  */
 
-export const PLUGIN_VERSION = "1.30.25";
-export const PLUGIN_BUILD_DATE = "27-11-2026";
+export const PLUGIN_VERSION = "1.30.25-debug.1";
+export const PLUGIN_BUILD_DATE = "29-11-2026";
 
 export const PLUGIN_NAME = "ArkMail";
 export const PLUGIN_AUTHOR = "Isithunzi000";

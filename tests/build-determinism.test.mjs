@@ -44,7 +44,7 @@ test('determinizm: podwojny zip daje identyczny SHA-256', () => {
   for (const f of ['index.ts', 'plugin.json']) {
     fs.copyFileSync(path.join(REPO, 'build/arkmail', f), path.join(root, 'build/arkmail', f));
   }
-  const zipPath = path.join(root, 'releases', `arkmail_${ver.replace(/\./g, '_')}.zip`);
+  const zipPath = path.join(root, 'releases', `arkmail_${ver.replace(/[.-]/g, '_')}.zip`);
   execSync(`python3 scripts/make_release_zip.py build arkmail ${ver}`, { cwd: root, stdio: 'pipe' });
   const first = sha256(zipPath);
   execSync(`python3 scripts/make_release_zip.py build arkmail ${ver}`, { cwd: root, stdio: 'pipe' });

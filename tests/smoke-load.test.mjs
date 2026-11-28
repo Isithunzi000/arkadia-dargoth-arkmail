@@ -167,9 +167,12 @@ test('smoke: init rejestruje kontrakt, destroy zdejmuje rejestracje', async () =
     for (const cb of capture.listeners?.['gmcp.char.info'] ?? []) cb({ name: 'Foo' });
 
     assert.equal(info.name, 'ArkMail');
-    const meta = fs.readFileSync(path.join(REPO, 'src/arkmail/meta.ts'), 'utf8');
-    const ver = meta.match(/PLUGIN_VERSION = "([^"]+)"/)[1];
-    assert.equal(info.version, ver, 'PluginInfo.version == PLUGIN_VERSION');
+    const distIndex = JSON.parse(fs.readFileSync(path.join(REPO, 'dist/index.json'), 'utf8'));
+    const entry = distIndex.plugins.find((plugin) => plugin.name === 'arkmail');
+    assert.ok(entry, 'dist/index.json zawiera produkcyjny ArkMail');
+    const zipVersion = entry.zip.match(/^arkmail_(\d+(?:_\d+)*)\.zip$/)?.[1].replaceAll('_', '.');
+    assert.ok(zipVersion, 'produkcyjny ZIP ma jednoznaczna wersje');
+    assert.equal(info.version, zipVersion, 'PluginInfo.version == wersja produkcyjnego ZIP-a w dist');
     assert.ok(info.author && info.description, 'PluginInfo ma autora i opis');
 
     assert.ok(capture.alias, 'zarejestrowany alias');

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const VERSION = fs.readFileSync(path.join(REPO, 'src/arkmail/meta.ts'), 'utf8').match(/PLUGIN_VERSION = "([^"]+)"/)[1];
+const VERSION = '1.30.25-debug.1';
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -29,7 +29,7 @@ test('ZIP ma dwa pliki w katalogu glownym, nazwe ArkMail i deterministyczne bajt
   }
   const args = ['scripts/make_release_zip.py', 'build', 'arkmail', VERSION];
   execFileSync('python3', args, { cwd: root, stdio: 'pipe' });
-  const zip = path.join(root, `releases/arkmail_${VERSION.replace(/\./g, '_')}.zip`);
+  const zip = path.join(root, `releases/arkmail_${VERSION.replace(/[.-]/g, '_')}.zip`);
   const first = sha256(zip);
   execFileSync('python3', args, { cwd: root, stdio: 'pipe' });
   assert.equal(sha256(zip), first, 'dwa buildy maja identyczne bajty');
@@ -53,4 +53,26 @@ with zipfile.ZipFile(${JSON.stringify(zip)}) as z:
     assert.equal(entry.compression, 0, 'ZIP_STORED');
     assert.equal(entry.attr, 0o100644 * 0x10000, 'stale uprawnienia pliku');
   }
+});
+
+test('produkcyjny build pomija diagnostyczny ZIP', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-production-build-'));
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'releases'), { recursive: true });
+  fs.copyFileSync(path.join(REPO, 'scripts/build.js'), path.join(root, 'scripts/build.js'));
+  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'), 'dir');
+  for (const zip of ['arkmail_1_30_25.zip', 'arkmail_1_30_25_debug_1.zip']) {
+    assert.ok(fs.existsSync(path.join(REPO, 'releases', zip)), `brak ZIP-a: ${zip}`);
+    fs.copyFileSync(path.join(REPO, 'releases', zip), path.join(root, 'releases', zip));
+  }
+  execFileSync(process.execPath, ['scripts/build.js'], { cwd: root, stdio: 'pipe' });
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'dist/index.json'), 'utf8'));
+  assert.deepEqual(index.plugins.map((plugin) => plugin.zip), ['arkmail_1_30_25.zip']);
+});
+
+test('CI galezi diagnostycznej nie publikuje GitHub Pages', () => {
+  const workflow = fs.readFileSync(path.join(REPO, '.github/workflows/build.yml'), 'utf8');
+  assert.match(workflow, /branches: \[main, debug\/arkmail-1\.30\.25\]/);
+  assert.match(workflow, /- if: github\.ref == 'refs\/heads\/main'\n\s+uses: actions\/upload-pages-artifact@v3/);
+  assert.match(workflow, /  deploy:\n    needs: build\n    if: github\.ref == 'refs\/heads\/main'/);
 });
