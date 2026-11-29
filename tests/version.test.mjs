@@ -22,8 +22,8 @@ function metaVersion() {
   return m[1];
 }
 
-test('wydanie: przygotowany numer wersji to 1.30.25-debug.2', () => {
-  assert.equal(metaVersion(), '1.30.25-debug.2');
+test('wydanie: przygotowany numer wersji to 1.30.26', () => {
+  assert.equal(metaVersion(), '1.30.26');
 });
 
 function zipName(version) {
@@ -53,9 +53,9 @@ test('wersja: meta.ts == plugin.json == nazwa zipa == zip w srodku == PluginInfo
   // z plugin.json; release.mjs stampuje oba pola z meta.ts.
   assert.equal(pj.version, ver, 'plugin.json top-level version != meta.ts PLUGIN_VERSION');
 
-  assert.equal(latestZip(), 'arkmail_1_30_25.zip', 'wydanie diagnostyczne nie moze zastapic produkcyjnego ZIP-a');
+  assert.equal(latestZip(), 'arkmail_1_30_26.zip', 'najnowszy produkcyjny ZIP musi odpowiadac przygotowanemu wydaniu');
   const zip = ver.includes('-') ? zipName(ver) : latestZip();
-  assert.equal(zip, 'arkmail_1_30_25_debug_2.zip');
+  assert.equal(zip, 'arkmail_1_30_26.zip');
   assert.ok(fs.existsSync(path.join(RELEASES, zip)), `brak przygotowanego ZIP-a: ${zip}`);
 
   const zippedTs = execSync(`unzip -p "${path.join(RELEASES, zip)}" "index.ts"`, { encoding: 'utf8' });

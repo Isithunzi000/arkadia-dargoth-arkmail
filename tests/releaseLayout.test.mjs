@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const VERSION = '1.30.25-debug.2';
+const VERSION = '1.30.26';
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -55,19 +55,19 @@ with zipfile.ZipFile(${JSON.stringify(zip)}) as z:
   }
 });
 
-test('produkcyjny build pomija diagnostyczny ZIP', () => {
+test('produkcyjny build wybiera nowy stabilny ZIP i pomija diagnostyczny', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-production-build-'));
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(root, 'releases'), { recursive: true });
   fs.copyFileSync(path.join(REPO, 'scripts/build.js'), path.join(root, 'scripts/build.js'));
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'), 'dir');
-  for (const zip of ['arkmail_1_30_25.zip', 'arkmail_1_30_25_debug_2.zip']) {
+  for (const zip of ['arkmail_1_30_25.zip', 'arkmail_1_30_26.zip', 'arkmail_1_30_25_debug_2.zip']) {
     assert.ok(fs.existsSync(path.join(REPO, 'releases', zip)), `brak ZIP-a: ${zip}`);
     fs.copyFileSync(path.join(REPO, 'releases', zip), path.join(root, 'releases', zip));
   }
   execFileSync(process.execPath, ['scripts/build.js'], { cwd: root, stdio: 'pipe' });
   const index = JSON.parse(fs.readFileSync(path.join(root, 'dist/index.json'), 'utf8'));
-  assert.deepEqual(index.plugins.map((plugin) => plugin.zip), ['arkmail_1_30_25.zip']);
+  assert.deepEqual(index.plugins.map((plugin) => plugin.zip), ['arkmail_1_30_26.zip']);
 });
 
 test('CI galezi diagnostycznej i naprawczej nie publikuje GitHub Pages', () => {
