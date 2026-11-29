@@ -224,8 +224,9 @@ automatyzacji.
 - [ ] Opublikowac GitHub Release odpowiadajacy najnowszemu kodowi `main`.
 - [ ] Zweryfikowac tag, asset, hash i zgodnosc wydania z `main`.
 - [ ] Nie wykonywac zadnych dzialan w katalogu pluginow bez osobnego rozkazu.
-- [ ] Po zakonczeniu wszystkich prac usunac ten roboczy dokument wraz z jego
-      testem kontrolnym w tym samym commicie porzadkujacym.
+- [ ] Po zakonczeniu wszystkich prac usunac ten roboczy dokument, jego test
+      kontrolny oraz wyjatek jego nazwy w `tests/repo-hygiene.test.mjs`
+      w tym samym commicie porzadkujacym.
 
 ## 5. Kryteria zakonczenia
 
