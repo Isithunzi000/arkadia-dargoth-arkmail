@@ -105,6 +105,10 @@ test('dokumentacja: pomoc edytora zawiera komplet komend i wariant pustego porzu
   }
   assert.match(protocol, /Domyslnie: 10/);
   assert.match(protocol, /Zaniechane\. Brak tekstu\./);
+  assert.match(protocol, /Imie dodane do listy UDW\./);
+  assert.match(protocol, /ten sam numer `1\]`, bez dodawania linii tresci/);
+  assert.match(protocol, /adresat, temat, DW i UDW nie sa trescia listu/);
+  assert.match(protocol, /Nie zawiera tez klas GMCP/);
   assert.match(protocol, /nie wysyla samodzielnie pozostalych komend\s+edytora/);
 });
 
@@ -123,7 +127,8 @@ test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
   for (const finding of [
     'searchDraft', 'deletionDraft', 'DiagnosticsLog',
     'ArchiveDownloadDiagnostic', 'WaitDiagnostic',
-    'Zaniechane. Brak tekstu.', '~udw', 'Usunac ten dokument',
+    'Zaniechane. Brak tekstu.', '~udw', 'Imie dodane do listy UDW.',
+    'Usunac ten dokument',
     'onDeleteAlias', 'saveImportedAliases', 'rebuildContacts',
     'PEOPLE_KEY', 'mailAlias', 'guardDeleteButton', 'data-alias-delete',
     'tombstone', 'onClearAliases',

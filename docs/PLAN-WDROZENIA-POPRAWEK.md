@@ -169,6 +169,8 @@ Przy pozniejszym timeoutcie istnieje ryzyko wejscia w sciezke kontrolowanego
 Przed poprawka trzeba dodac lokalne testy, ktore na starym kodzie wykaza:
 
 - brak natychmiastowego wyniku `zaniechany` dla `Zaniechane. Brak tekstu.`;
+- ten sam wynik po wczesniejszym `Imie dodane do listy UDW.` i powtorzonym
+  numerze wiersza, bez traktowania potwierdzenia UDW jako wysylki lub tresci;
 - ryzyko timeoutu i ogolnego bledu zamiast poprawnego zamkniecia;
 - brak gwarancji, ze nie zostanie wyslane dodatkowe `~q`;
 - brak zamkniecia nowego wariantu rowniez po wczesniejszym wlasnym timeoutcie;
@@ -179,7 +181,19 @@ bez dodatkowej komendy i bez bledu dla uzytkownika.
 
 `~udw` jest potwierdzone w protokole, ale `ComposeInput` i `EditorSession`
 nie implementuja UDW. To osobna funkcja, niewchodzaca w zakres powyzszej
-naprawy bez osobnej decyzji. Pomoc nie opisuje tez promptow i odpowiedzi
+naprawy bez osobnej decyzji. Nowy zapis konsoli dokumentuje juz poprawny
+przebieg: komenda `~udw <imie>` przy numerze wiersza, dokladna odpowiedz
+`Imie dodane do listy UDW.`, powrot do tego samego numeru bez dodania tresci
+oraz `Zaniechane. Brak tekstu.` i zwykly prompt po nastepnym `~q`.
+Potwierdzenie UDW nie moze byc traktowane jako wynik wysylki ani zakonczenie
+edytora. Adresat, temat, DW i UDW nie zmieniaja faktu, ze lista bez linii
+tresci jest pusta.
+
+Nadal nie wiadomo, jak serwer odpowiada przy blednym lub powtorzonym imieniu
+UDW, wielu argumentach oraz jak wyglada pomyslne wyslanie takiego listu.
+Przekazany zapis nie zawiera klas GMCP i nie jest dowodem dla `~dw`. Dlatego
+ta obserwacja uzupelnia protokol i test pustego porzucenia, ale nie wystarcza
+do pelnej automatyzacji UDW. Pomoc nie opisuje tez promptow i odpowiedzi
 podtrybow `~a`, `~i` oraz `~p`, wiec nie wystarcza do ich bezpiecznej
 automatyzacji.
 

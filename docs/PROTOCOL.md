@@ -280,10 +280,42 @@ składnię serwerowego edytora:
 !<komenda>          Wykonanie komendy poza edytorem i powrot do edytora.
 ```
 
-Przekazany log pokazuje również, że `~q` przy pustej treści może zakończyć
-się odpowiedzią `Zaniechane. Brak tekstu.` Obecny `EditorSession` rozpoznaje
-tylko dokładne `Zaniechane.`; wariant z dopiskiem wymaga osobnego testu
-i poprawki przed uznaniem go za obsłużony.
+### Potwierdzone w konsoli `~udw` i porzucenie bez tresci
+
+Zanonimizowany zapis z konsoli z 2026-11-29 pokazuje komendę wydaną bezpośrednio
+przy numerze wiersza edytora, bez osobnego pytania o imię:
+
+```text
+ 1]
+→ ~udw <imie>
+Imie dodane do listy UDW.
+ 1]
+→ ~q
+Zaniechane. Brak tekstu.
+>
+```
+
+W tym przebiegu:
+
+- `~udw <imie>` dodaje odbiorcę UDW, a dokładna odpowiedź serwera to
+  `Imie dodane do listy UDW.`;
+- potwierdzenie nie kończy edycji i nie wysyła listu; serwer ponownie pokazuje
+  ten sam numer `1]`, bez dodawania linii tresci;
+- adresat, temat, DW i UDW nie sa trescia listu — po samym dodaniu UDW kolejne
+  `~q` nadal zwraca `Zaniechane. Brak tekstu.`;
+- `~q` zamyka edytor i wraca do zwyklego promptu `> `;
+- `Imie dodane do listy UDW.` nie jest wynikiem wysylki ani sygnalem do
+  wyslania `**`.
+
+To jeden potwierdzony przebieg poprawny. Nie dowodzi jeszcze wyslania listu z
+UDW, zachowania przy blednym lub powtorzonym imieniu, wielu argumentach ani
+tego, jak serwer wyswietla ostateczna liste UDW. Nie zawiera tez klas GMCP,
+wiec nie przypisuje odpowiedzi do `mail` albo `editor.mail` na podstawie samego
+wygladu konsoli. Analogicznego komunikatu dla `~dw` nie nalezy zgadywac.
+
+Obecny `EditorSession` rozpoznaje przy porzuceniu tylko dokladne `Zaniechane.`;
+wariant z dopiskiem wymaga osobnego testu i poprawki przed uznaniem go za
+obsluzony, niezaleznie od wczesniejszego dodania UDW.
 
 ArkMail automatyzuje `napisz list`, etapy adresat/temat/DW, wysłanie treści,
 `**` oraz kontrolowane `~q`, ale nie wysyla samodzielnie pozostalych komend
