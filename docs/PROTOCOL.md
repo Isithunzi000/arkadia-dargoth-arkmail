@@ -21,7 +21,8 @@ nie pochodzą z żadnej postaci.
    sesje pagerowe w ArkMail (otwórz → akcja → `q`, ~1 s).**
 3. **Edytor** — po `napisz list` (i promptach adresat/temat/DW) serwer
    wchodzi w tryb edytora: każda linia to treść listu, `**` kończy,
-   `~?` pomoc, `~q` porzuca, `~l` lista linii, `~dw`/`~udw` CC/BCC.
+   `~?`/`~h` pomoc, `~q` porzuca, `~l`/`~L` pokazuje treść,
+   `~dw`/`~udw` dodaje DW/UDW.
 
 ### Reconnect a pager i edytor
 
@@ -255,6 +256,41 @@ Wpisz ~?, zeby uzyskac pomoc, lub **, by zakonczyc edycje.   (editor.mail)
 Wyniki: `List zostal pomyslnie wyslany.` (urząd pocztowy) albo
 `List jest gotowy do wyslania.` (poza urzędem → kolejka `niewyslane`;
 fizyczna wysyłka na poczcie lub `wyslij zwierze`).
+
+### Pelna pomoc edytora (`~?` albo `~h`)
+
+Pomoc przekazana przez użytkownika 2026-11-29 potwierdza następującą
+składnię serwerowego edytora:
+
+```
+<tekst>             Kolejna linijka tekstu.
+**                  Zakonczenie edycji tekstu.
+~? or ~h            Informacja o komendach edytora.
+~q                  Anulowanie tekstu i przerwanie edycji.
+~l (~L)             Wyswietlenie calosci tekstu z (bez) numerami linii.
+~s [<num>]          Wyswietlenie ostatnich <num> linii. [Domyslnie: 10]
+~a [<num>]          Pisanie na koncu tekstu albo po linii <num>.
+~i [<num>]          Wstawianie na poczatku tekstu albo przed linia <num>.
+~c <num> <tekst>    Zastapienie linii <num> tekstem.
+~d <przedzial>      Kasowanie linii w przedziale, np. 3, 3-5, 3,5-6.
+~n [<przedzial>]    Zachowanie calej tresci lub przedzialu jako notatki.
+~p [<num>]          Wklejenie notatki na koncu tekstu albo po linii <num>.
+~dw <imie>          Dodanie osob do listy DW podczas pisania listu.
+~udw <imie>         Dodanie osob do listy UDW podczas pisania listu.
+!<komenda>          Wykonanie komendy poza edytorem i powrot do edytora.
+```
+
+Przekazany log pokazuje również, że `~q` przy pustej treści może zakończyć
+się odpowiedzią `Zaniechane. Brak tekstu.` Obecny `EditorSession` rozpoznaje
+tylko dokładne `Zaniechane.`; wariant z dopiskiem wymaga osobnego testu
+i poprawki przed uznaniem go za obsłużony.
+
+ArkMail automatyzuje `napisz list`, etapy adresat/temat/DW, wysłanie treści,
+`**` oraz kontrolowane `~q`, ale nie wysyla samodzielnie pozostalych komend
+edytora. W szczególności `~udw` jest potwierdzoną komendą serwera, natomiast
+obecny `ComposeInput` i `EditorSession` nie implementują UDW. Sama pomoc nie
+opisuje odpowiedzi ani promptów podtrybów `~a`, `~i` i `~p`; przed ich
+ewentualną automatyzacją potrzebne są osobne, zanonimizowane logi.
 
 Błąd adresata na starcie: `Adresat: Nie ma takiego adresata (gracza, aliasu): thud.`
 — compose przerywa się, wraca zwykły prompt `> `. W zanonimizowanych

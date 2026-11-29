@@ -94,6 +94,20 @@ test('dokumentacja: filtr osoby, daty i limit serwera maja pelny opis', () => {
   assert.match(protocol, /trwala luka/);
 });
 
+test('dokumentacja: pomoc edytora zawiera komplet komend i wariant pustego porzucenia', () => {
+  const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
+  for (const command of [
+    '~? or ~h', '~q', '~l (~L)', '~s [<num>]', '~a [<num>]', '~i [<num>]',
+    '~c <num> <tekst>', '~d <przedzial>', '~n [<przedzial>]', '~p [<num>]',
+    '~dw <imie>', '~udw <imie>', '!<komenda>',
+  ]) {
+    assert.ok(protocol.includes(command), `PROTOCOL.md: brak komendy ${command}`);
+  }
+  assert.match(protocol, /Domyslnie: 10/);
+  assert.match(protocol, /Zaniechane\. Brak tekstu\./);
+  assert.match(protocol, /nie wysyla samodzielnie pozostalych komend\s+edytora/);
+});
+
 test('dokumentacja: docelowy magazyn archiwum jest opisany jako IndexedDB', () => {
   const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
   assert.match(protocol, /Trwalosc: IndexedDB per postac/);
