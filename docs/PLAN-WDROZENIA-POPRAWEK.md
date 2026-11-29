@@ -260,49 +260,64 @@ wcietych kontynuacji naglowkow.
 
 `~udw` jest potwierdzone w protokole, ale `ComposeInput` i `EditorSession`
 nie implementuja UDW. Formularz, `ComposeValidationInput`, `composeDraft`,
-walidacja, advisory i handler rowniez nie maja tego pola. Nowy zapis konsoli
-dokumentuje poprawny przebieg: komenda `~udw <imie>` przy numerze wiersza,
-dokladna odpowiedz `Imie dodane do listy UDW.`, powrot do tego samego numeru
-bez dodania tresci oraz `Zaniechane. Brak tekstu.` i zwykly prompt po
-nastepnym `~q`. Potwierdzenie UDW nie moze byc traktowane jako wynik wysylki
-ani zakonczenie edytora. Adresat, temat, DW i UDW nie zmieniaja faktu, ze
-lista bez linii tresci jest pusta.
+walidacja, advisory i handler rowniez nie maja tego pola. Zanonimizowane
+zapisy konsoli dokumentuja dwa warianty odpowiedzi: `Imie dodane do listy
+UDW.` dla jednego argumentu oraz `Imiona dodane do listy UDW.` dla wielu
+argumentow. Jedna komenda `~udw` moze zawierac wielu odbiorcow rozdzielonych
+przecinkami, z dodatkowymi spacjami i roznica wielkosci liter. Potwierdzenie
+i powrot do tego samego numeru wiersza nie oznaczaja tresci, wysylki ani
+zamkniecia edytora. Dopiero kolejny wpis tworzy nastepny numerowany wiersz.
 
-Nadal nie wiadomo, jak serwer odpowiada przy blednym lub powtorzonym imieniu
-UDW, wielu argumentach oraz jak wyglada pomyslne wyslanie takiego listu.
-Przekazany zapis nie zawiera klas GMCP i nie jest dowodem dla `~dw`. Nie
-wolno wymyslac tych odpowiedzi ani przenosic zalozen z poczatkowego etapu
-adresata na edytor z otwarta trescia. Pomoc nie opisuje tez promptow i
-odpowiedzi podtrybow `~a`, `~i` oraz `~p`, wiec pozostaja one poza zakresem.
+Po wpisaniu tresci i `**` odpowiedz `List jest gotowy do wyslania.`
+potwierdzila zapis listu z UDW w niewyslanych, nie fizyczna wysylke ani
+doreczenie. Jednoliniowy naglowek szczegolow listu pokazal wielu odbiorcow
+UDW z przecinkami i koncowym ` i `, zachowana kolejnosc roznych osob oraz
+mozliwosc pustego `Do`. Serwer deduplikuje powtorzenia w obrebie UDW
+niezaleznie od wielkosci liter, ale nie miedzy `Do`, `DW` i `UDW`; ta sama
+osoba moze pozostac w DW i UDW. Odpowiedz w liczbie mnogiej wystapila takze
+wtedy, gdy po deduplikacji zostal jeden unikalny wpis, wiec nie wolno wyliczac
+z niej liczby zapisanych osob. Samo UDW bez tresci nadal pozwala porzucic
+edytor przez `~q` z odpowiedzia `Zaniechane. Brak tekstu.`.
+
+Nadal nie wiadomo, jak serwer odpowiada przy blednym imieniu UDW, wielu
+osobnych komendach `~udw` w jednym edytorze, nazwach wielowyrazowych, liscie
+rozdzielonej wylacznie spacjami ani po przekroczeniu ewentualnego limitu
+odbiorcow. Nie potwierdzono klas GMCP nowych odpowiedzi, analogicznych
+komunikatow dla `~dw`, rzeczywistej wysylki lub doreczenia przez zwierze oraz
+lamanych naglowkow UDW. Nie wolno wymyslac tych odpowiedzi ani przenosic
+zalozen z poczatkowego etapu adresata na edytor z otwarta trescia. Pomoc nie
+opisuje tez promptow i odpowiedzi podtrybow `~a`, `~i` oraz `~p`, wiec
+pozostaja one poza zakresem.
 
 #### Decyzja projektowa
 
 - Dodac opcjonalne `UDW` do formularza, `ComposeValidationInput`,
   `composeDraft`, czyszczenia szkicu, podpowiedzi, walidacji i advisory.
-  Pole ma uzywac tych samych regul znakow, separatorow i grup co DW, ale
-  pozostawac niezalezne od `adresat` i `dw`.
+  Pole ma uzywac tych samych lokalnych regul znakow, separatorow i grup co DW,
+  ale pozostawac niezalezne od `adresat` i `dw`. Ta decyzja interfejsu nie
+  jest twierdzeniem, ze serwer potwierdzil juz nazwy wielowyrazowe w UDW.
 - Handler najpierw rozwinie dokladna, niekolidujaca lokalna grupe przez
-  istniejace `expandLocalGroup()`. Nastepnie zbuduje uporzadkowana liste
-  odbiorcow UDW przez `splitRecipients()` z pelnym zbiorem
-  `knownRecipientNames()`, aby zachowac najdluzsze znane nazwy
-  wielowyrazowe. Nie wolno stosowac samego podzialu `split(/\s+/)` jak w
-  Delwingu, bo rozrywa takie nazwy.
-- `unknownRecipients()` ma objac rowniez UDW. Ostrzezenie nadal tylko
-  informuje i nie blokuje wysylki. Zachowac kolejnosc i powtorzenia, bez
-  lokalnego limitu oraz bez deduplikacji; alias kolidujacy z grupa nadal
+  istniejace `expandLocalGroup()`. Nastepnie zachowa wynik jako jedna
+  surowa wartosc UDW: kolejnosc, powtorzenia, wielkosc liter i separatory maja
+  pozostac bez zmian. Deduplikacje wykonuje serwer; plugin nie moze jej
+  wykonywac lokalnie ani wnioskowac wyniku na podstawie odpowiedzi.
+- `unknownRecipients()` ma objac rowniez UDW. `splitRecipients()` i
+  `knownRecipientNames()` pozostaja narzedziami advisory, w tym ochrona
+  znanych nazw wielowyrazowych przed blednym podzialem. Ostrzezenie nadal
+  tylko informuje i nie blokuje wysylki. Alias kolidujacy z grupa nadal
   wygrywa z rozwinieciem grupy.
-- Do `EditorSession` przekazac przygotowana liste jako
-  `udw?: readonly string[]`. To jedyny nowy sposob przeksztalcenia pola na
-  komendy; surowe `adresat` i `dw` zachowuja dotychczasowy kontrakt i nie
-  podlegaja tej konwersji.
-- Po potwierdzeniu gotowosci edytora, a przed pierwsza linia tresci, wysylac
-  po jednej komendzie `~udw <imie>` na odbiorce. Kolejna komenda moze zostac
-  wyslana dopiero po odpowiedzi zgodnej z potwierdzonym wzorcem
-  `<imie> dodane do listy UDW.`. Potwierdzenie i powrot tego samego numeru
-  wiersza nie oznaczaja tresci, wysylki ani zamkniecia edytora.
-- Tresc i `**` wyslac dopiero po potwierdzeniu wszystkich komend UDW. Tresc
-  nie moze wyprzedzic potwierdzen UDW. Puste UDW nie wysyla zadnej komendy i
-  pozostawia dotychczasowa sekwencje adresat/temat/DW/tresc bez zmian.
+- Do `EditorSession` przekazac `udw?: string`, nie liste odbiorcow. Zasada
+  brzmi: nie dzielic pola UDW na osobne komendy i nie uzywac `split(/\s+/)`
+  ani `splitRecipients()` do rzeczywistej wysylki. Surowe `adresat` i `dw`
+  zachowuja dotychczasowy kontrakt.
+- Po potwierdzeniu gotowosci edytora, a przed pierwsza linia tresci, wyslac
+  co najwyzej jedna komende `~udw <pelna-wartosc>`. Poczekac na jedna
+  odpowiedz dokladnie zgodna z `Imie dodane do listy UDW.` albo `Imiona
+  dodane do listy UDW.`. Potwierdzenie i powrot tego samego numeru wiersza
+  nie oznaczaja tresci, wysylki ani zamkniecia edytora.
+- Tresc i `**` wyslac dopiero po jednym potwierdzeniu UDW. Tresc
+  nie moze wyprzedzic potwierdzenia UDW. Puste UDW nie wysyla zadnej komendy
+  i pozostawia dotychczasowa sekwencje adresat/temat/DW/tresc bez zmian.
 - Brak potwierdzenia, nieznana odpowiedz lub rozpoznany blad maja zatrzymac
   transakcje przed trescia i `**`. Szkic z UDW zostaje w formularzu, nie
   wolno pokazac sukcesu ani wyczyscic pol. Nie wysylac `~q` w ciemno;
@@ -324,15 +339,19 @@ odpowiedzi podtrybow `~a`, `~i` oraz `~p`, wiec pozostaja one poza zakresem.
    zakazane znaki i wolny spojnik `i`, a puste UDW jest dozwolone.
 3. Rozwiniecie grupy, konflikt grupy z aliasem, advisory nieznanych osob oraz
    znane nazwy wielowyrazowe obejmuja UDW bez zmiany `adresat` i `dw`.
-4. Lista odbiorcow zachowuje kolejnosc, powtorzenia, mieszane separatory i
-   duza liczbe wpisow; znana nazwa wielowyrazowa trafia do jednej komendy,
-   nigdy do kilku przez podzial po spacjach.
+4. Po ewentualnym rozwinieciu grupy surowa wartosc UDW zachowuje kolejnosc,
+   powtorzenia, wielkosc liter, mieszane separatory i dodatkowe spacje.
+   Advisory moze tokenizowac kopie, ale wartosc przekazana do edytora pozostaje
+   jednym napisem i nie podlega lokalnej deduplikacji.
 5. Dla zera, jednego i wielu odbiorcow UDW komendy sa wysylane sekwencyjnie:
-   `napisz list`, potwierdzone etapy naglowkow, gotowosc edytora, kolejne
-   `~udw` po potwierdzeniach, dopiero potem tresc i `**`.
-6. Brak kolejnego potwierdzenia UDW oznacza zero linii tresci i zero `**`.
-   Potwierdzenie UDW z powtorzonym numerem wiersza nie przesuwa licznika
-   tresci i nie konczy operacji wynikiem `wyslany` albo `gotowy`.
+   `napisz list`, potwierdzone etapy naglowkow, gotowosc edytora, co najwyzej
+   jedno `~udw <pelna-wartosc>`, jedno potwierdzenie, dopiero potem tresc i
+   `**`. Wielu odbiorcow nigdy nie powoduje kilku komend `~udw`.
+6. Osobno sprawdzic dokladne potwierdzenia w liczbie pojedynczej i mnogiej,
+   w tym odpowiedz mnoga po powtorzeniach redukowanych przez serwer do jednego
+   wpisu. Brak potwierdzenia oznacza zero linii tresci i zero `**`; powtorzony
+   numer wiersza nie przesuwa licznika tresci i nie konczy operacji wynikiem
+   `wyslany` albo `gotowy`.
 7. Puste UDW pozostawia wszystkie obecne komendy i ich kolejnosc identyczne.
    Timeout, anulowanie i nieznana odpowiedz nie wyciekaja trescia do gry ani
    nie wysylaja nieuzasadnionego `~q`.
@@ -506,12 +525,13 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 
 ### Krok 3: UDW przy tworzeniu listu
 
-- [ ] Dodac wskazane wyzej testy formularza, walidacji, listy odbiorcow,
+- [ ] Dodac wskazane wyzej testy formularza, walidacji, surowej wartosci UDW,
       transakcji edytora i handlera; sprawdzic ich czerwien lokalnie.
 - [ ] Dodac niezalezne pole UDW do calego przeplywu szkicu i wysylki, bez
       zmiany dotychczasowego kontraktu `adresat` i `dw`.
-- [ ] Wysylac kolejne `~udw` dopiero po potwierdzeniach i zatrzymywac
-      niepotwierdzona transakcje przed trescia oraz `**`.
+- [ ] Przekazac do `EditorSession` jedna surowa wartosc UDW, wyslac co najwyzej
+      jedno `~udw`, poczekac na odpowiedz w liczbie pojedynczej albo mnogiej
+      i zatrzymywac niepotwierdzona transakcje przed trescia oraz `**`.
 - [ ] Sprawdzic puste UDW jako pelna regresje obecnej sekwencji, zachowanie
       szkicu przy bledzie oraz bezpieczne timeouty i anulowanie.
 - [ ] Uruchomic testy walidacji, odbiorcow, edytora, handlera, UI i pelny
@@ -584,8 +604,9 @@ Ostateczny stan ma spelniac wszystkie warunki:
 - lamane `Temat`, `Do`, `DW` i `UDW` sa odczytywane w calosci, a ich pelne
   wartosci zachowuja sie w archiwum, odpowiedziach i eksporcie;
 - jednoliniowe naglowki i wciete linie tresci pozostaja regresyjnie bez zmian;
-- opcjonalne UDW jest dostepne przy tworzeniu listu, a kazde `~udw` ma
-  potwierdzenie przed wyslaniem kolejnej komendy, tresci i `**`;
+- opcjonalne UDW jest dostepne przy tworzeniu listu, a co najwyzej jedna
+  komenda zawierajaca pelna surowa wartosc pola ma jedno potwierdzenie przed
+  wyslaniem tresci i `**`;
 - niepotwierdzone UDW nie powoduje wyslania tresci, falszywego sukcesu ani
   utraty szkicu; puste UDW nie zmienia dotychczasowej transakcji;
 - kazdy alias mozna usunac lokalnie osobnym przyciskiem z dwuklikiem, bez

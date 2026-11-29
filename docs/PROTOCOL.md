@@ -64,6 +64,9 @@ Odbiorcy: Xyzzy                Nd, 22 VIII 1999, 00:31:18   <- wyslane/niewyslan
 - Strona `Nadawca:` (odebrane/nieprzeczytane) lub `Odbiorcy:`/`Odbiorca:`
   (wysłane/niewysłane); date od osoby oddziela co najmniej jedna spacja.
   Dluga lista osob bywa skrocona wielokropkiem, a daty moze nie byc.
+  Zanonimizowane przypadki niewyslanych potwierdzily, ze zbiorcze `Odbiorcy`
+  moze uwzgledniac osoby z UDW przed skroceniem wielokropkiem. Listing nie
+  zastepuje odczytu pelnego naglowka `UDW` w szczegolach listu.
 - Data: `<DzienTygodnia>, <d> <MiesiacRzymski> <rrrr>, <gg:mm:ss>`
   (np. `Wt, 24 VIII 1999, 00:11:12`).
 
@@ -280,14 +283,15 @@ składnię serwerowego edytora:
 !<komenda>          Wykonanie komendy poza edytorem i powrot do edytora.
 ```
 
-### Potwierdzone w konsoli `~udw` i porzucenie bez tresci
+### Potwierdzone w konsoli `~udw`, porzucenie i zapis listu
 
-Zanonimizowany zapis z konsoli z 2026-11-29 pokazuje komendę wydaną bezpośrednio
-przy numerze wiersza edytora, bez osobnego pytania o imię:
+Zanonimizowane zapisy z konsoli z 2026-11-29 i 2026-11-30 pokazuja komende
+wydana bezposrednio przy numerze wiersza edytora, bez osobnego pytania o imie.
+Pierwszy przebieg potwierdza jednego odbiorce i porzucenie pustego listu:
 
 ```text
  1]
-→ ~udw <imie>
+→ ~udw <odbiorca-1>
 Imie dodane do listy UDW.
  1]
 → ~q
@@ -297,9 +301,9 @@ Zaniechane. Brak tekstu.
 
 W tym przebiegu:
 
-- `~udw <imie>` dodaje odbiorcę UDW, a dokładna odpowiedź serwera to
+- `~udw <odbiorca-1>` dodaje odbiorce UDW, a dokladna odpowiedz serwera to
   `Imie dodane do listy UDW.`;
-- potwierdzenie nie kończy edycji i nie wysyła listu; serwer ponownie pokazuje
+- potwierdzenie nie konczy edycji i nie wysyla listu; serwer ponownie pokazuje
   ten sam numer `1]`, bez dodawania linii tresci;
 - adresat, temat, DW i UDW nie sa trescia listu — po samym dodaniu UDW kolejne
   `~q` nadal zwraca `Zaniechane. Brak tekstu.`;
@@ -307,11 +311,47 @@ W tym przebiegu:
 - `Imie dodane do listy UDW.` nie jest wynikiem wysylki ani sygnalem do
   wyslania `**`.
 
-To jeden potwierdzony przebieg poprawny. Nie dowodzi jeszcze wyslania listu z
-UDW, zachowania przy blednym lub powtorzonym imieniu, wielu argumentach ani
-tego, jak serwer wyswietla ostateczna liste UDW. Nie zawiera tez klas GMCP,
-wiec nie przypisuje odpowiedzi do `mail` albo `editor.mail` na podstawie samego
-wygladu konsoli. Analogicznego komunikatu dla `~dw` nie nalezy zgadywac.
+Kolejne zanonimizowane przebiegi potwierdzily, ze jedna komenda ~udw z wieloma odbiorcami
+jest akceptowana. Argumenty byly rozdzielone przecinkami, z dodatkowymi
+spacjami i roznica wielkosci liter. Dokladna odpowiedz dla wielu argumentow
+brzmiala `Imiona dodane do listy UDW.`. Po niej serwer wracal do tego samego
+numeru `1]`; wpisana nastepnie tresc tworzyla dopiero wiersz `2]`. Schemat
+przebiegu:
+
+```text
+ 1]
+→ ~udw <odbiorca-1>,  <ODBIORCA-1>, <odbiorca-2>
+Imiona dodane do listy UDW.
+ 1]
+→ <tresc>
+ 2]
+→ **
+List jest gotowy do wyslania.
+>
+```
+
+`List jest gotowy do wyslania.` potwierdza zapis listu z UDW w niewyslanych.
+Nie jest dowodem fizycznego wyslania ani doreczenia przez zwierze. W szczegolach
+zapisanego listu `Do   : ` moglo byc puste, a jednoliniowy naglowek UDW zawieral
+wiele osob rozdzielonych przecinkami i koncowy spojnik ` i `, zgodnie ze
+schematem `UDW  : <odbiorca-1>, <odbiorca-2> i <odbiorca-3>`. Rozni odbiorcy
+zachowali kolejnosc w pokazanym naglowku.
+
+Powtorzenia w obrebie jednej komendy UDW zostaly przez serwer zredukowane do
+jednego wpisu, niezaleznie od wielkosci liter. Oznacza to, ze deduplikacja w obrebie UDW
+nie jest globalna: ta sama osoba mogla pozostac jednoczesnie w DW i UDW, a
+powtorzenia w DW nie zostaly automatycznie usuniete. Odpowiedz w liczbie
+mnogiej wystapila rowniez wtedy, gdy po deduplikacji zostal jeden unikalny
+wpis, dlatego komunikat nie okresla liczby ostatecznie zapisanych odbiorcow.
+
+Te przebiegi nie rozstrzygaja odpowiedzi na bledne imie UDW, wielu osobnych
+komend `~udw` w jednym edytorze, nazw wielowyrazowych, listy rozdzielonej
+wylacznie spacjami ani maksymalnej liczby odbiorcow. Pokazany naglowek UDW byl
+jednoliniowy, wiec to nie jest dowodem lamanych naglowkow. Nie ma tu rowniez
+dowodu rzeczywistej wysylki lub doreczenia przez zwierze. Nie zawiera tez klas GMCP,
+wiec nie przypisuje nowych odpowiedzi do `mail` albo `editor.mail` na
+podstawie samego wygladu konsoli. Analogicznych komunikatow dla `~dw` nie
+nalezy zgadywac.
 
 Obecny `EditorSession` rozpoznaje przy porzuceniu tylko dokladne `Zaniechane.`;
 wariant z dopiskiem wymaga osobnego testu i poprawki przed uznaniem go za

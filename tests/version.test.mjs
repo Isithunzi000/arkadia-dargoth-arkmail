@@ -106,6 +106,11 @@ test('dokumentacja: pomoc edytora zawiera komplet komend i wariant pustego porzu
   assert.match(protocol, /Domyslnie: 10/);
   assert.match(protocol, /Zaniechane\. Brak tekstu\./);
   assert.match(protocol, /Imie dodane do listy UDW\./);
+  assert.match(protocol, /Imiona dodane do listy UDW\./);
+  assert.match(protocol, /jedna komenda ~udw z wieloma odbiorcami/);
+  assert.match(protocol, /potwierdza zapis listu z UDW w niewyslanych/);
+  assert.match(protocol, /deduplikacja w obrebie UDW/);
+  assert.match(protocol, /nie jest dowodem lamanych naglowkow/);
   assert.match(protocol, /ten sam numer `1\]`, bez dodawania linii tresci/);
   assert.match(protocol, /adresat, temat, DW i UDW nie sa trescia listu/);
   assert.match(protocol, /Nie zawiera tez klas GMCP/);
@@ -134,8 +139,10 @@ test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
     'Usunac ten dokument',
     'lastHeaderField', 'letterContinuationPattern', 'parseLetterHeaderLine',
     'PagerSession', 'splitRecipients', 'knownRecipientNames',
-    'composeDraft', 'ComposeValidationInput', 'udw?: readonly string[]',
-    'nie moze wyprzedzic potwierdzen UDW',
+    'composeDraft', 'ComposeValidationInput', 'udw?: string',
+    'Imiona dodane do listy UDW.', 'surowa wartosc UDW',
+    'nie dzielic pola UDW na osobne komendy',
+    'nie moze wyprzedzic potwierdzenia UDW',
     'onDeleteAlias', 'saveImportedAliases', 'rebuildContacts',
     'PEOPLE_KEY', 'mailAlias', 'guardDeleteButton', 'data-alias-delete',
     'tombstone', 'onClearAliases',
