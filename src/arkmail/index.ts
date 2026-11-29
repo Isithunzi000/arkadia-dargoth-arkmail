@@ -286,6 +286,9 @@ const expandLocalGroup = (
 let apiRef: PluginApi | null = null;
 let storageRef: CharStorage | null = null;
 let popup: PersistentPopupHandle | null = null;
+let popupOpenPromise: Promise<void> | null = null;
+let popupContentStore: MailUiStore | null = null;
+let popupContentHandlers: MailUiHandlers | null = null;
 let menuHandle: PopupMenuEntryHandle | null = null;
 let footerHandle: FooterButtonHandle | null = null;
 let aliasId: string | null = null;
@@ -385,6 +388,8 @@ function createContent(): HTMLDivElement {
       wideObserver.observe(root);
     }
   }
+  popupContentStore = store;
+  popupContentHandlers = handlersRef;
   return root;
 }
 
@@ -393,6 +398,9 @@ let handlersRef: MailUiHandlers | null = null;
 export async function init(api: PluginApi) {
   apiRef = api;
   lifecycleDestroyed = false;
+  popupOpenPromise = null;
+  popupContentStore = null;
+  popupContentHandlers = null;
   cleanupLegacyStorage();
   diagnostics = new DiagnosticsLog();
   diagnostics.record({ category: "lifecycle", action: "init", outcome: "start" });
@@ -416,17 +424,34 @@ export async function init(api: PluginApi) {
   });
   popup.onClose(() => store?.resetDeletion());
 
+  const openPopup = (): void => {
+    const handle = popup;
+    if (!handle || handle.isOpen || popupOpenPromise) return;
+    const task = Promise.resolve()
+      .then(() => handle.open())
+      .then(() => {
+        if (lifecycleDestroyed || popup !== handle || !handle.isOpen) return;
+        if (popupContentStore === store && popupContentHandlers === handlersRef) return;
+        // open() mogl zbudowac pusta tresc przed aktywacja postaci albo
+        // tresc poprzedniej postaci. Podmieniamy ja dopiero po otwarciu.
+        handle.setBody(createContent());
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (popupOpenPromise === task) popupOpenPromise = null;
+      });
+    popupOpenPromise = task;
+  };
+
   const toggle = (): boolean => {
     if (!popup) return true;
     if (popup.isOpen) popup.close();
-    else void popup.open();
+    else openPopup();
     return true;
   };
 
   aliasId = api.aliases.register(ALIAS_REGEX, toggle);
-  menuHandle = api.ui.addPopupMenuEntry(PLUGIN_NAME, () => {
-    if (popup && !popup.isOpen) void popup.open();
-  });
+  menuHandle = api.ui.addPopupMenuEntry(PLUGIN_NAME, openPopup);
   footerHandle = api.ui.registerFooterButton(FOOTER_BUTTON_ID, {
     label: PLUGIN_NAME,
     command: "/arkmail",
@@ -3446,6 +3471,9 @@ export async function destroy() {
     popup.close();
     popup = null;
   }
+  popupOpenPromise = null;
+  popupContentStore = null;
+  popupContentHandlers = null;
   animalHeader = null;
   diagnosticsControl?.dispose();
   diagnosticsControl = null;

@@ -9,8 +9,25 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import esbuild from 'esbuild';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+async function importCurrentSource(target) {
+  const result = await esbuild.build({
+    entryPoints: [path.join(REPO, 'src/arkmail/index.ts')],
+    bundle: true,
+    format: 'esm',
+    target: 'es2020',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+  });
+  const code = result.outputFiles[0].text;
+  assert.ok(!code.includes('plugin-api'), 'biezacy bundle nie zawiera importu plugin-api');
+  fs.writeFileSync(target, code);
+  return import(pathToFileURL(target).href);
+}
 
 function makeElement(tag) {
   const el = {
@@ -25,9 +42,11 @@ function makeElement(tag) {
     appendChild(c) { this.children.push(c); return c; },
     append(...cs) { this.children.push(...cs); },
     replaceChildren(...cs) { this.children = [...cs]; },
+    remove() { this.removed = true; },
     setAttribute() {},
     getAttribute() { return null; },
     addEventListener() {},
+    removeEventListener() {},
     querySelector() { return null; },
     querySelectorAll() { return []; },
   };
@@ -51,6 +70,14 @@ function makeElement(tag) {
   return el;
 }
 
+async function waitForSmoke(predicate, what) {
+  for (let i = 0; i < 200; i++) {
+    if (predicate()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail(`timeout: ${what}`);
+}
+
 function makeMockApi(capture) {
   return {
     aliases: {
@@ -60,18 +87,41 @@ function makeMockApi(capture) {
     ui: {
       async registerPersistentPopup(config) {
         capture.popup = config;
+        const createContent = async () => {
+          const content = await config.createContent();
+          capture.popupCreates = (capture.popupCreates || 0) + 1;
+          (capture.popupContents = capture.popupContents || []).push(content);
+          return content;
+        };
         const handle = {
           id: config.id,
           isOpen: false,
           wasRestored: false,
           isPinned: false,
           element: makeElement('div'),
-          async open() { handle.isOpen = true; handle.content = await config.createContent(); },
+          async open() {
+            if (handle.isOpen) return;
+            capture.popupOpenCalls = (capture.popupOpenCalls || 0) + 1;
+            const content = await createContent();
+            if (capture.openGate) await capture.openGate;
+            handle.content = content;
+            handle.isOpen = true;
+          },
           close() { handle.isOpen = false; capture.closed = (capture.closed || 0) + 1; },
           onClose(cb) { capture.onClose = cb; },
-          setTitle() {}, setBody() {}, setPinned() {}, setHeaderActions() {},
+          setTitle() {},
+          setBody(content) {
+            capture.popupSetBodies = (capture.popupSetBodies || 0) + 1;
+            handle.content = content;
+          },
+          setPinned() {}, setHeaderActions() {},
         };
         capture.popupHandle = handle;
+        if (capture.restored) {
+          handle.wasRestored = true;
+          handle.content = await createContent();
+          handle.isOpen = true;
+        }
         return handle;
       },
       addPopupMenuEntry(label, onSelect) {
@@ -90,7 +140,7 @@ function makeMockApi(capture) {
       },
     },
     character: {
-      getName() { return 'Foo'; },
+      getName() { return Object.hasOwn(capture, 'characterName') ? capture.characterName : 'Foo'; },
       onChange(listener) {
         capture.characterListener = listener;
         return () => { capture.characterListener = null; };
@@ -145,8 +195,7 @@ test('smoke: init rejestruje kontrakt, destroy zdejmuje rejestracje', async () =
   // dist jest ESM; repo jest CJS -> import z katalogu tymczasowego jako .mjs
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-smoke-'));
   const mjs = path.join(tmp, 'arkmail.mjs');
-  fs.copyFileSync(dist, mjs);
-  const mod = await import(pathToFileURL(mjs).href);
+  const mod = await importCurrentSource(mjs);
   assert.equal(typeof mod.init, 'function', 'dist eksportuje init()');
   assert.equal(typeof mod.destroy, 'function', 'dist eksportuje destroy()');
 
@@ -172,7 +221,12 @@ test('smoke: init rejestruje kontrakt, destroy zdejmuje rejestracje', async () =
     assert.ok(entry, 'dist/index.json zawiera produkcyjny ArkMail');
     const zipVersion = entry.zip.match(/^arkmail_(\d+(?:_\d+)*)\.zip$/)?.[1].replaceAll('_', '.');
     assert.ok(zipVersion, 'produkcyjny ZIP ma jednoznaczna wersje');
-    assert.equal(info.version, zipVersion, 'PluginInfo.version == wersja produkcyjnego ZIP-a w dist');
+    const distVersion = code.match(/const PLUGIN_VERSION = "([^"]+)"/)?.[1];
+    assert.equal(distVersion, zipVersion, 'produkcyjny dist ma wersje zgodna z ZIP-em');
+    const sourceVersion = JSON.parse(
+      fs.readFileSync(path.join(REPO, 'src/arkmail/plugin.json'), 'utf8'),
+    ).version;
+    assert.equal(info.version, sourceVersion, 'PluginInfo.version == wersja biezacego zrodla');
     assert.ok(info.author && info.description, 'PluginInfo ma autora i opis');
 
     assert.ok(capture.alias, 'zarejestrowany alias');
@@ -190,8 +244,11 @@ test('smoke: init rejestruje kontrakt, destroy zdejmuje rejestracje', async () =
 
     // klik aliasu otwiera popup, fabryka tresci dziala bez DOM klienta
     assert.equal(capture.alias.cb(), true);
-    await capture.popupHandle.open();
-    assert.ok(capture.popupHandle.content, 'createContent zwrocilo tresc');
+    await waitForSmoke(
+      () => capture.popupHandle.isOpen && capture.popupHandle.content,
+      'otwarcie popupu po inicjalizacji',
+    );
+    assert.ok(capture.popupHandle.content.children.length > 0, 'pelna tresc po inicjalizacji');
 
     await mod.destroy();
     const kinds = capture.removed.map((r) => r[0]).sort();
@@ -205,6 +262,89 @@ test('smoke: init rejestruje kontrakt, destroy zdejmuje rejestracje', async () =
   }
 });
 
+test('smoke: otwarcie przed aktywacja podmienia pusta tresc i scala alias z menu', async () => {
+  execSync('node scripts/build.js', { cwd: REPO, stdio: 'pipe' });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-smoke-open-'));
+  const mjs = path.join(tmp, 'arkmail.mjs');
+  const mod = await importCurrentSource(mjs);
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: makeElement,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  try {
+    const capture = { removed: [], characterName: null };
+    let releaseOpen;
+    capture.openGate = new Promise((resolve) => { releaseOpen = resolve; });
+    const api = makeMockApi(capture);
+    await mod.init(api);
+    assert.ok(capture.alias && capture.menu && capture.popupHandle, 'kontrolki dostepne bez postaci');
+
+    assert.equal(capture.alias.cb(), true);
+    capture.menu.onSelect();
+    await waitForSmoke(() => (capture.popupContents || []).length >= 1, 'pierwsza fabryka tresci');
+    assert.equal(capture.popupContents[0].children.length, 0, 'przed aktywacja tresc jest pusta');
+
+    capture.characterName = 'Foo';
+    capture.characterListener('Foo');
+    await waitForSmoke(
+      () => (capture.listeners?.['gmcp.char.info'] || []).length > 0,
+      'aktywacja postaci podczas otwarcia',
+    );
+    releaseOpen();
+    capture.openGate = null;
+    await waitForSmoke(
+      () => capture.popupHandle.isOpen && capture.popupHandle.content?.children.length > 0,
+      'pelna tresc po aktywacji i otwarciu',
+    );
+    assert.equal(capture.popupOpenCalls, 1, 'alias i menu maja jedno fizyczne otwarcie');
+    assert.equal(capture.popupSetBodies, 1, 'dokladnie jedna naprawcza podmiana tresci');
+
+    assert.equal(capture.alias.cb(), true, 'zamkniecie gotowego okna');
+    assert.equal(capture.popupHandle.isOpen, false);
+    assert.equal(capture.alias.cb(), true, 'ponowne otwarcie gotowego okna');
+    await waitForSmoke(
+      () => capture.popupOpenCalls === 2 && capture.popupHandle.isOpen
+        && capture.popupHandle.content?.children.length > 0,
+      'ponowne otwarcie z aktywna postacia',
+    );
+    assert.equal(capture.popupSetBodies, 1, 'gotowa tresc nie jest montowana drugi raz');
+    await mod.destroy();
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test('smoke: przywrocony popup dostaje pelna tresc bez dodatkowego open', async () => {
+  execSync('node scripts/build.js', { cwd: REPO, stdio: 'pipe' });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-smoke-restored-'));
+  const mjs = path.join(tmp, 'arkmail.mjs');
+  const mod = await importCurrentSource(mjs);
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: makeElement,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  try {
+    const capture = { removed: [], restored: true };
+    await mod.init(makeMockApi(capture));
+    assert.equal(capture.popupHandle.wasRestored, true);
+    assert.equal(capture.popupHandle.isOpen, true);
+    assert.ok(capture.popupHandle.content?.children.length > 0, 'pelna tresc po aktywacji');
+    assert.equal(capture.popupOpenCalls || 0, 0, 'przywrocenie nie wywoluje open ponownie');
+    assert.ok((capture.popupSetBodies || 0) >= 1, 'aktywacja podmienia poczatkowo pusta tresc');
+    await mod.destroy();
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
 // Integracja Fali 4c przez zbudowany dist: powiadomienie "[ POCZTA ]"
 // odpala odswiezenie skrzynek przez prawdziwe sesje na fixture,
 // badge trafia na klawisz stopki, destroy zdejmuje trigger.
@@ -212,8 +352,7 @@ test('smoke: powiadomienie odswieza skrzynki i badge stopki', async () => {
   execSync('node scripts/build.js', { cwd: REPO, stdio: 'pipe' });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-smoke2-'));
   const mjs = path.join(tmp, 'arkmail.mjs');
-  fs.copyFileSync(path.join(REPO, 'dist/arkmail.js'), mjs);
-  const mod = await import(pathToFileURL(mjs).href);
+  const mod = await importCurrentSource(mjs);
 
   const fixture = (name) =>
     JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures', name + '.json'), 'utf8')).lines;
