@@ -114,8 +114,9 @@ test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
     '## 1. Filtry',
     '## 2. Diagnostyka',
     '## 3. Edytor i protokol',
-    '## 4. Plan wdrozenia',
-    '## 5. Kryteria zakonczenia',
+    '## 4. Lokalne usuwanie jednego aliasu',
+    '## 5. Plan wdrozenia',
+    '## 6. Kryteria zakonczenia',
   ]) {
     assert.ok(plan.includes(section), `PLAN-WDROZENIA-POPRAWEK.md: brak sekcji ${section}`);
   }
@@ -123,6 +124,9 @@ test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
     'searchDraft', 'deletionDraft', 'DiagnosticsLog',
     'ArchiveDownloadDiagnostic', 'WaitDiagnostic',
     'Zaniechane. Brak tekstu.', '~udw', 'Usunac ten dokument',
+    'onDeleteAlias', 'saveImportedAliases', 'rebuildContacts',
+    'PEOPLE_KEY', 'mailAlias', 'guardDeleteButton', 'data-alias-delete',
+    'tombstone', 'onClearAliases',
   ]) {
     assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
   }

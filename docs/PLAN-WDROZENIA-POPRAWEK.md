@@ -183,7 +183,145 @@ naprawy bez osobnej decyzji. Pomoc nie opisuje tez promptow i odpowiedzi
 podtrybow `~a`, `~i` oraz `~p`, wiec nie wystarcza do ich bezpiecznej
 automatyzacji.
 
-## 4. Plan wdrozenia
+## 4. Lokalne usuwanie jednego aliasu
+
+### Ocena i rekomendacja
+
+Funkcja uzupelnia istniejace czyszczenie calego lustra i nie wymaga zmiany
+modelu danych. Rekomendowany jest widoczny przycisk `Usun` przy kazdym
+aliasie, zabezpieczony wspolnym `guardDeleteButton`. Operacja ma usunac
+wylacznie jeden wpis z lokalnego `importedAliases`. Nie wolno jej laczyc z
+edycja aliasow w grze ani z usuwaniem imion, grup, listow lub archiwum.
+
+Nie sa potrzebne: migracja magazynu, nowy format eksportu, lista tombstone,
+modal, operacja asynchroniczna, `runExclusive`, blokada busy ani nowa komenda
+transportowa. Ponowny import ma nadal podmieniac cale lustro pelnym stanem z
+gry, wiec moze przywrocic lokalnie usuniety alias, jesli nadal istnieje na
+serwerze. Jest to swiadomy i pozadany skutek pracy na lustrze, bez listy
+tombstone.
+
+### Istniejacy model danych
+
+- `ImportedAlias` zawiera `name` oraz `targets`; lista jest trzymana pod
+  `ALIASES_KEY` i zapisywana przez `saveImportedAliases()`.
+- Trwala ksiazka imion jest osobno pod `PEOPLE_KEY`, a grupy pod `GROUPS_KEY`.
+  Import aliasow dopisuje ich odbiorcow do `people` przez `unionPeople()`.
+- Eksport i import JSON ksiazki nie obejmuje aliasow i nie powinien sie
+  zmieniac.
+- `cleanAliases()` deduplikuje nazwy dokladnie, a nie bez wielkosci liter.
+  Usuwanie musi wiec filtrowac dokladnie `alias.name` przechwycone z wybranego
+  wiersza. Nie wolno dopasowywac nazwy case-insensitive ani odczytywac jej z
+  tekstu przycisku, bo mogloby usunac wiecej niz jeden wpis.
+- `setImportedAliases()` jest wystarczajaca, synchroniczna aktualizacja stanu.
+  Nie ma potrzeby dodawac rewizji ani osobnego mechanizmu kolejki.
+
+### Docelowy handler i zakres mutacji
+
+Naturalny kontrakt UI to `onDeleteAlias?(name: string): void`. Handler w
+`src/arkmail/index.ts` powinien:
+
+1. Odfiltrowac z `ui.state.importedAliases` dokladnie przekazana nazwe.
+2. Jesli liczba wpisow sie nie zmienila, zakonczyc jako no-op: bez zapisu, bez
+   komunikatu sukcesu i bez udawania usuniecia nieistniejacego aliasu.
+3. Zapisac nowa liste przez `saveImportedAliases()` i ustawic ja przez
+   `setImportedAliases()`.
+4. Wywolac `rebuildContacts()` i pokazac komunikat wyraznie rozrozniajacy
+   usuniecie lokalne od usuniecia w grze oraz potwierdzajacy zachowanie imion.
+
+Pozostale aliasy zachowuja kolejnosc i swoich odbiorcow. Nie wolno wywolywac
+`savePeople()`, `saveGroups()`, `onClearAddressBook`, importera ani transportu.
+Istniejace `onClearAliases` pozostaje osobna operacja i ma nadal czyscic cale
+lustro. Format magazynu, eksport, archiwum i `contactsFromArchiveWithAliases`
+nie wymagaja zmian.
+
+### Imiona, kontakty pochodne, podpowiedzi i grupy
+
+Trwale `people` i grupy pozostaja identyczne. Kazde imie dopisane wczesniej z
+aliasu nadal istnieje w ksiazce adresowej i w `personSource()`, niezaleznie od
+pozniejszego usuniecia aliasu.
+
+`rebuildContacts()` jest konieczne, mimo ze `people` sie nie zmienia. Bez
+niego stary `mailAlias` i zrodlo `alias` moglyby pozostac w pochodnym stanie.
+Po przeliczeniu:
+
+- wspolny odbiorca dwoch aliasow zachowuje powiazanie z pozostalym aliasem;
+- odbiorca obecny w korespondencji zachowuje kontakt i liczniki, ale traci
+  powiazanie z usunietym aliasem;
+- kontakt istniejacy wylacznie jako pochodna usuwanego aliasu znika z
+  wyliczanej listy `contacts`, lecz jego imie nadal pozostaje w `people`, w
+  ksiazce adresowej i w podpowiedziach adresatow.
+
+To ostatnie zachowanie jest zgodne z obecnym kontraktem kontaktow: lista jest
+wyliczana z korespondencji i aktualnych aliasow, a nie z calej ksiazki imion.
+Nie nalezy doklejac `people` do `contacts` tylko dla tej funkcji, bo zmieniloby
+to wczesniejsza decyzje o zakresie kontaktow i rozszerzyloby znacznie cala
+zmiane. Wymaganie zachowania imion jest zapewnione przez nietkniety `people`;
+znikniecie wylacznie pochodnego wiersza nie jest usunieciem imienia.
+
+Po aktualizacji `importedAliases` i przeliczeniu kontaktow usuniety alias
+znika rowniez jako token podpowiedzi. Imiona jego odbiorcow pozostaja. Konflikt
+nazwy grupy z aliasem jest cecha wyliczana przez `groupAliasConflict()`, wiec
+usuniecie konfliktowego aliasu moze ponownie udostepnic niepusta grupe w
+podpowiedziach bez modyfikowania samej grupy.
+
+### Przycisk i responsywnosc
+
+- Kazdy wiersz ma miec widoczny `Usun`, obok istniejacego `Napisz`, z atrybutem
+  `data-alias-delete` jednoznacznie powiazanym z nazwa aliasu.
+- Klasy: `popup-btn popup-btn--control popup-btn--danger popup-btn--ghost`.
+  Nie dodawac wlasnych kolorow ani stalej szerokosci. Stan uzbrojenia ma
+  wykorzystywac istniejacy selektor `[data-armed="1"]` i zmienne motywu.
+- `title` i `aria-label` maja wskazywac alias oraz lokalny zakres operacji.
+  Pierwszy klik tylko uzbraja, drugi przekazuje nazwe dokladnie raz. Wspolny
+  guard zapewnia tez przywrocenie etykiety i timer; nie tworzyc osobnego modala.
+- Rekomendowany jest maly kontener akcji dla `Napisz` i `Usun`: flex, zawijanie,
+  odstep oparty na skali oraz naturalna szerokosc przyciskow. Na szerokim
+  widoku tekst zajmuje dostepna przestrzen, a akcje pozostaja obok. Na waskim
+  tekst moze zajac caly wiersz, a przyciski maja zostac obok siebie, az do
+  braku miejsca, zamiast rozciagac sie na cala szerokosc lub wychodzic poza
+  panel.
+- Obecna notatka `Aliasy edytujesz i usuwasz w grze.` oraz tooltip importu
+  stana sie niepelne. Musza rozrozniac lokalne usuwanie lustra od edycji i
+  usuwania w grze oraz informowac, ze ponowny import moze przywrocic wpis.
+
+### Testy do napisania przed implementacja
+
+Najpierw lokalny dowod czerwieni na starym kodzie, potem testy i implementacja
+w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
+
+1. `kontaktySections.test.ts`: kazdy alias ma `Usun` z klasami danger, wlasciwym
+   `title` i `aria-label`; pierwszy klik nie wywoluje handlera, drugi przekazuje
+   dokladna nazwe wybranego aliasu dokladnie raz.
+2. Dwa wpisy o podobnych nazwach, rozniace sie wielkoscia liter: usuwany jest tylko
+   dokladnie wybrany, a pozostale zachowuja kolejnosc i `targets`.
+3. Handler integracyjny: zmienia sie wylacznie `ALIASES_KEY` i
+   `importedAliases`; `people`, `PEOPLE_KEY`, grupy i `GROUPS_KEY` sa identyczne
+   przed i po operacji.
+4. Transport: zawartosc wyslanych komend przed i po usunieciu jest identyczna;
+   operacja nie uzywa `runExclusive` i nie ustawia operacji sieciowej.
+5. Podpowiedzi: usuniety alias znika jako token, a wszystkie jego imiona nadal
+   podpowiadaja sie z `people`.
+6. Kontakty pochodne: stare `mailAlias` i zrodlo `alias` znikaja; wspolny
+   odbiorca dwoch aliasow zachowuje powiazanie z pozostalym aliasem.
+7. Odbiorca obecny tylko w usuwanym aliasie znika z pochodnych `contacts`, ale
+   pozostaje w `people`; odbiorca z korespondencji zachowuje kontakt i liczniki.
+8. Trwalosc: ponowny odczyt magazynu lub nowa inicjalizacja nie przywraca
+   usunietego wpisu. Pozostale aliasy odczytuja sie 1:1.
+9. Ponowny import pelnego stanu z gry moze przywrocic alias istniejacy nadal na
+   serwerze, bez duplikowania i bez usuwania imion z `people`.
+10. Brakujaca nazwa jest no-op bez zapisu i bez falszywego komunikatu sukcesu.
+11. `onClearAliases` nadal czysci cale lustro, a czyszczenie calej ksiazki
+    zachowuje swoj szerszy, dotychczasowy zakres.
+12. Konflikt grupy: usuniecie jedynego konfliktowego aliasu przywraca podpowiedz
+    niepustej grupy bez zmiany jej nazwy i czlonkow.
+13. `uiStage11.test.ts`: komunikaty i notatki jednoznacznie opisuja operacje
+    lokalna, zachowanie imion, brak zmiany w grze i skutek ponownego importu.
+14. `uiStyles.test.ts` i `responsiveScale.test.ts`: kontener akcji ma naturalna
+    szerokosc, zawijanie i poprawne warianty wide/narrow. Po buildzie sprawdzic
+    lokalnie `/fake` w obu motywach i przy zwiekszonej skali; same testy CSS nie
+    sa dowodem rzeczywistego ukladu pikseli.
+
+## 5. Plan wdrozenia
 
 ### Krok 1: poprawne porzucenie pustego edytora
 
@@ -217,7 +355,20 @@ automatyzacji.
       zestaw. Nastepnie potwierdzic CI i wykonac zdalne testy E2E wlasciwe
       dla zmienionego kodu, bez lokalnej macierzy.
 
-### Krok 4: wydanie i zamkniecie dokumentu
+### Krok 4: lokalne usuwanie jednego aliasu
+
+- [ ] Dodac wskazane wyzej testy i sprawdzic ich czerwien lokalnie.
+- [ ] Dodac `onDeleteAlias?(name: string)` oraz minimalny handler zmieniajacy
+      wylacznie lokalna liste aliasow, z ochrona no-op.
+- [ ] Dodac `Usun` pod wspolnym guardem, poprawic opisy i responsywny uklad
+      akcji bez wlasnych kolorow i bez zmian na serwerze.
+- [ ] Sprawdzic zachowanie `people`, grup, kontaktow pochodnych, podpowiedzi,
+      trwalosci, ponownego importu i istniejacego czyszczenia wszystkich.
+- [ ] Uruchomic testy aliasow, ksiazki, kontaktow, UI, stylow i pelny zestaw
+      wymagany dla kodu. Nie uruchamiac lokalnej macierzy E2E.
+- [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
+
+### Krok 5: wydanie i zamkniecie dokumentu
 
 - [ ] Ustalic kolejny numer semver na podstawie faktycznie wdrozonego zakresu.
 - [ ] Zbudowac deterministyczna paczke i sprawdzic jej zawartosc oraz SHA-256.
@@ -228,7 +379,7 @@ automatyzacji.
       kontrolny oraz wyjatek jego nazwy w `tests/repo-hygiene.test.mjs`
       w tym samym commicie porzadkujacym.
 
-## 5. Kryteria zakonczenia
+## 6. Kryteria zakonczenia
 
 Kazdy punkt uznaje sie za wykonany dopiero po sprawdzeniu zachowania testami,
 przejsciu wymaganych kontroli i zapisaniu zmiany na `main`. Dla zmian kodu
@@ -243,6 +394,10 @@ Ostateczny stan ma spelniac wszystkie warunki:
 - w wersji stabilnej nie ma przycisku `Diag`, trzech rejestrow ani ich
   instrumentacji;
 - pusty edytor konczy sie poprawnie dla obu potwierdzonych komunikatow;
+- kazdy alias mozna usunac lokalnie osobnym przyciskiem z dwuklikiem, bez
+  komendy do gry i bez zmiany aliasu na serwerze;
+- usuniecie aliasu nie zmienia `people`, grup ani eksportu; kontakty pochodne
+  i podpowiedzi sa przeliczane, a ponowny import zachowuje dotychczasowy sens;
 - testy funkcjonalne nie zaleza od usuwanego mechanizmu diagnostycznego;
 - paczka i GitHub Release odpowiadaja aktualnemu kodowi;
 - roboczy dokument i jego test zostaly usuniete dopiero po wykonaniu calosci.
