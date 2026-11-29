@@ -53,9 +53,8 @@ test('wersja: meta.ts == plugin.json == nazwa zipa == zip w srodku == PluginInfo
   // z plugin.json; release.mjs stampuje oba pola z meta.ts.
   assert.equal(pj.version, ver, 'plugin.json top-level version != meta.ts PLUGIN_VERSION');
 
-  assert.equal(latestZip(), 'arkmail_1_30_26.zip', 'najnowszy produkcyjny ZIP musi odpowiadac przygotowanemu wydaniu');
-  const zip = ver.includes('-') ? zipName(ver) : latestZip();
-  assert.equal(zip, 'arkmail_1_30_26.zip');
+  const zip = zipName(ver);
+  assert.equal(latestZip(), zip, 'najnowszy produkcyjny ZIP musi odpowiadac przygotowanemu wydaniu');
   assert.ok(fs.existsSync(path.join(RELEASES, zip)), `brak przygotowanego ZIP-a: ${zip}`);
 
   const zippedTs = execSync(`unzip -p "${path.join(RELEASES, zip)}" "index.ts"`, { encoding: 'utf8' });
@@ -153,88 +152,4 @@ test('dokumentacja: walidacja listu i filtrow jest opisana', () => {
   assert.match(protocol, /Temat i treść nie mogą zawierać znaków `;` ani `#`/);
   assert.match(protocol, /Sam szablon lub ramka bez wpisanej treści jest pustym listem/);
   assert.match(protocol, /daty muszą istnieć w kalendarzu/);
-});
-
-test('dokumentacja: zdalna macierz ArkMail jest zapisana', () => {
-  const report = fs.readFileSync(path.join(REPO, 'docs/NAPRAWA-1.30.17.md'), 'utf8');
-  assert.match(report, /## Weryfikacja zdalna/);
-  assert.ok(report.includes('ArkMail E2E: 47/47, 0 błędów, 0 niestabilnych i 0 pominiętych.'));
-  assert.ok(report.includes('Testy pluginow Dargoth: zakończone sukcesem.'));
-  assert.ok(report.includes('E2E Dargoth (prawdziwy klient): zakończone sukcesem.'));
-});
-
-test('dokumentacja: wykonana naprawa bezpiecznego odczytu jest zapisana', () => {
-  const report = fs.readFileSync(path.join(REPO, 'docs/NAPRAWA-1.30.20.md'), 'utf8');
-  assert.match(report, /## Zakres poprawki/);
-  assert.match(report, /## Dowody lokalne/);
-  assert.match(report, /## Weryfikacja zdalna/);
-  assert.match(report, /500 ms/);
-  assert.match(report, /wszystkich skrzynek/);
-  assert.match(report, /archiveId/);
-  assert.match(report, /najwyżej jedna ponowna kotwica/);
-  assert.match(report, /Gagowanie pozostaje bez zmian/);
-  assert.match(report, /Nie wykonano testów na realnej grze/);
-  assert.match(report, /GitHub Release/);
-  assert.equal(fs.existsSync(path.join(REPO, 'docs/PLAN-1.30.20.md')), false);
-});
-
-test('dokumentacja: analiza regresji i wykonana naprawa sa zapisane', () => {
-  const analysis = fs.readFileSync(path.join(REPO, 'docs/ANALIZA-1.30.5-1.30.21.md'), 'utf8');
-  const report = fs.readFileSync(path.join(REPO, 'docs/NAPRAWA-1.30.22.md'), 'utf8');
-  assert.match(analysis, /## Potwierdzone mechanizmy regresji/);
-  assert.match(analysis, /kolejności `\[1,2\]`/);
-  assert.match(analysis, /Nie jest to dowód przyczyny konkretnego zdarzenia/);
-  assert.match(report, /## Zakres poprawki/);
-  assert.match(report, /## Dowody lokalne/);
-  assert.match(report, /## Weryfikacja zdalna/);
-  assert.match(report, /bez drugiego listingu/);
-  assert.match(report, /najwyżej jedno ponowienie/);
-  assert.match(report, /Nieznany pager gracza pozostaje nietknięty/);
-  assert.match(report, /Nie wykonano testów na realnej grze/);
-  assert.equal(fs.existsSync(path.join(REPO, 'docs/PLAN-1.30.22.md')), false);
-});
-
-test('dokumentacja: naprawa numerow wynikow wyszukiwania jest zapisana', () => {
-  const analysis = fs.readFileSync(path.join(REPO, 'docs/ANALIZA-1.30.23.md'), 'utf8');
-  const report = fs.readFileSync(path.join(REPO, 'docs/NAPRAWA-1.30.23.md'), 'utf8');
-  assert.match(analysis, /uniewaznia wczesniejsze/);
-  assert.match(analysis, /6 kontrolek: 4 zaliczone i 2 bledy/);
-  assert.match(analysis, /1392\/1392/);
-  assert.match(report, /## Zakres poprawki/);
-  assert.match(report, /## Dowody lokalne/);
-  assert.match(report, /## Weryfikacja zdalna/);
-  assert.match(report, /`przeczytaj list 2`/);
-  assert.match(report, /Nieznany pager gracza pozostaje nietknięty/);
-  assert.match(report, /Nie wykonano nowego testu na realnej grze/);
-  assert.match(report, /1392\/1392/);
-  assert.equal(fs.existsSync(path.join(REPO, 'docs/PLAN-1.30.23.md')), false);
-});
-
-test('dokumentacja: numery serwera i reczne zamykanie sa zapisane', () => {
-  const report = fs.readFileSync(path.join(REPO, 'docs/NAPRAWA-1.30.24.md'), 'utf8');
-  assert.match(report, /## Zakres poprawki/);
-  assert.match(report, /## Dowody lokalne/);
-  assert.match(report, /## Weryfikacja zdalna/);
-  assert.match(report, /numerow z aktualnego listingu serwera/);
-  assert.match(report, /bez przeliczania/);
-  assert.match(report, /archiveId/);
-  assert.match(report, /natychmiast/);
-  assert.match(report, /automatyczne komendy/i);
-  assert.match(report, /Nie wykonano testow na realnej grze/);
-  assert.match(report, /GitHub Release/);
-  assert.equal(fs.existsSync(path.join(REPO, 'docs/PLAN-1.30.24.md')), false);
-});
-
-test('dokumentacja: naprawa echa i recznego zamykania jest zapisana', () => {
-  const report = fs.readFileSync(path.join(REPO, 'docs/NAPRAWA-1.30.25.md'), 'utf8');
-  assert.match(report, /## Zakres poprawki/);
-  assert.match(report, /## Dowody lokalne/);
-  assert.match(report, /## Weryfikacja zdalna/);
-  assert.match(report, /echo=false/);
-  assert.match(report, /Osobny, nietlumacy hook wejscia/);
-  assert.match(report, /bez dodatkowych timerow|Nie dodaja nowych timerow/);
-  assert.match(report, /Nie przywrocono automatycznego `q`/);
-  assert.match(report, /Nie wykonano testow na realnej grze/);
-  assert.match(report, /GitHub Release/);
-  assert.equal(fs.existsSync(path.join(REPO, 'docs/PLAN-1.30.25.md')), false);
 });

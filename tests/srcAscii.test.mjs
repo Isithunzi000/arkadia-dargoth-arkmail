@@ -2,7 +2,7 @@
  * Higiena znakow wydania 1.29.0 (K2): katalog src/ w czystym ASCII.
  *
  * Biala lista: wylacznie U+2192 (strzalka echa komend, wymog protokolu
- * gry). Zrodlo: docs/PLAN-1.29.0.md, fala F2.
+ * gry). Nowe teksty interfejsu i komunikaty pozostaja w ASCII.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

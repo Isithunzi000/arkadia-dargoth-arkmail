@@ -132,8 +132,7 @@ przy wywołaniu handlera bez formularza.
   kolejny dzien kalendarzowo — funkcja `nextDay`).
 - `po <data>` jest takze **dzienno-granularne i WYLACZNE** — list z dnia
   granicznego NIE wchodzi w wynik (potwierdzone w grze). Wlaczny poczatek
-  zakresu w UI realizujemy wysylajac `po <dzien przed>` (funkcja `prevDay`,
-  Fala 29). Obie granice sa wiec symetryczne: `po` dostaje -1 dzien,
+  zakresu w UI realizujemy wysylajac `po <dzien przed>` (funkcja `prevDay`). Obie granice sa wiec symetryczne: `po` dostaje -1 dzien,
   `przed` +1 dzien.
 - `dzis|wczoraj|przedwczoraj` i `dnia <data>` sa alternatywa dla pary
   `po`/`przed` — ArkMail uzywa wylacznie `po`/`przed` (deterministyczne).
@@ -222,20 +221,7 @@ n [<num>]   zapisz tresc jako notatke
   wzgledem OSTATNIEGO listingu (`listy ...`); kazdy listing (pelny,
   stronicowany, filtrowany) ma wlasna numeracje 1..N (1 = najnowszy
   z selekcji). ArkMail pokazuje graczowi wlasne numery ciagle, a przed
-  operacja pagerowa re-kotwiczy wpis na swiezym listingu po dacie
-  (Fala 9a).
-
-### Obserwacja stronicowanego odczytu w ArkMail 1.30.17
-
-Jeden kontrolowany odczyt na realnym serwerze zakończył się sekwencją czterech
-pustych komend pagera bez `q`. Pierwszy prompt pagera pojawił się po trzecim
-pustym przejściu, drugi po czwartym. Nie zaobserwowano zwykłego promptu ani
-zwrócenia listu do ArkMaila. Późniejsza komenda listingu również zakończyła się
-promptem pagera, co potwierdza pozostawienie zdalnego pagera aktywnego. Jedno
-ręczne `q` dla tej własnej operacji przywróciło zwykły prompt.
-
-To obserwacja jednego przypadku, nie ogólna reguła serwera ani dowód poprawki.
-Szczegóły i granice dowodu: `docs/WYNIK-TESTU-GRY-1.30.17.md`.
+  operacja pagerowa re-kotwiczy wpis na swiezym listingu po dacie.
 
 ### Własne przejście do kolejnego listu (test syntetyczny)
 
@@ -317,8 +303,8 @@ listu.
 
 Temat `--` to **swiadomie wpisany, literalny temat**, nie znacznik
 pustego tematu — pusty temat jest niemozliwy (serwer go nie przyjmuje;
-ArkMail dodatkowo blokuje go twardo w formularzu, Fala 28g). Przy
-odpowiedzi z cytowaniem (Fala 28c) temat przenoszony doslownie:
+ArkMail dodatkowo blokuje go twardo w formularzu). Przy
+odpowiedzi z cytowaniem temat przenoszony doslownie:
 `Odp: --`.
 
 ### Walidacja przed wysyłką
@@ -397,16 +383,16 @@ obowiązują w formularzu i bezpośrednio w handlerze wysyłki.
 - **Gag = blokada sesji.** Linie pocztowe (klasa `mail`) sa tlumione w
   glownym oknie tylko podczas operacji pluginowej trzymajacej blokade
   (listingi, tresci listow, kasowanie) — to spam, ktory smieci okno
-  (Fala 16j). Parser dostaje linie ZAWSZE, gag tłumi wylacznie
+  Parser dostaje linie ZAWSZE, gag tłumi wylacznie
   wyswietlanie.
-- **Compose jest odgagowany** (Fala 28h): dialog `Adresat: Temat: DW:`,
+- **Compose jest odgagowany**: dialog `Adresat: Temat: DW:`,
   numeracja edytora i wynik (`List zostal pomyslnie wyslany.` / bledy)
   sa widoczne, a wysylki composera ida z echem (`→ napisz list`, ...) —
   gracz widzi dokladnie to, co przy recznym pisaniu listu.
 - **Lot zwierzecia pocztowego nigdy nie jest gagowany** — `wyslij
   zwierze` nie bierze blokady sesji, wiec `Wysylasz <zwierze> na poczte.`,
   powrot (`Wsrod trzepotu skrzydel ...`) i dostawa niewyslanych sa
-  zawsze widoczne. Od Fali 28h komenda z przycisku pluginu tez ma echo.
+  zawsze widoczne. Komenda z przycisku pluginu rowniez ma echo.
 
 ## Aliasy pocztowe
 

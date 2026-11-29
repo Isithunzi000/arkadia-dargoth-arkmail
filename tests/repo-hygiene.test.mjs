@@ -85,3 +85,19 @@ test('higiena: straznik lapie formy odmienione', () => {
   }
   assert.equal(findBad('zliczanie kontaktow dziala poprawnie'), null);
 });
+
+
+test('higiena: docs nie zawiera historycznych raportow ani planow wersji', () => {
+  const files = fs.readdirSync(path.join(REPO, 'docs')).sort();
+  const legacy = files.filter((file) => /^(?:ANALIZA|NAPRAWA|PLAN|WYNIK|DIAGNOSTYKA)(?:-|$)/i.test(file));
+  assert.deepEqual(legacy, [], `Historyczne dokumenty: ${legacy.join(', ')}`);
+});
+
+test('higiena: releases zawiera wylacznie paczke biezacej wersji', () => {
+  const meta = fs.readFileSync(path.join(REPO, 'src/arkmail/meta.ts'), 'utf8');
+  const match = meta.match(/PLUGIN_VERSION = "([^"]+)"/);
+  assert.ok(match, 'meta.ts: brak PLUGIN_VERSION');
+  const expected = `arkmail_${match[1].replace(/[.-]/g, '_')}.zip`;
+  const files = fs.readdirSync(path.join(REPO, 'releases')).filter((file) => file.endsWith('.zip')).sort();
+  assert.deepEqual(files, [expected], 'Kazda poprzednia paczka ma zostac usunieta przy kolejnym wydaniu');
+});

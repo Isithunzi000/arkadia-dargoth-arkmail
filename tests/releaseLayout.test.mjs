@@ -9,10 +9,26 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const VERSION = '1.30.26';
+const meta = fs.readFileSync(path.join(REPO, 'src/arkmail/meta.ts'), 'utf8');
+const VERSION = meta.match(/PLUGIN_VERSION = "([^"]+)"/)?.[1];
+assert.ok(VERSION, 'meta.ts: brak PLUGIN_VERSION');
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function makeFixtureZip(root, version) {
+  const buildName = `fixture-${version.replace(/[.-]/g, '_')}`;
+  const fixture = path.join(root, buildName, 'arkmail');
+  fs.mkdirSync(fixture, { recursive: true });
+  const index = fs.readFileSync(path.join(REPO, 'build/arkmail/index.ts'), 'utf8')
+    .replace(/PLUGIN_VERSION = "[^"]+"/, `PLUGIN_VERSION = "${version}"`);
+  fs.writeFileSync(path.join(fixture, 'index.ts'), index);
+  const plugin = JSON.parse(fs.readFileSync(path.join(REPO, 'build/arkmail/plugin.json'), 'utf8'));
+  plugin.version = version;
+  plugin.metadata.version = version;
+  fs.writeFileSync(path.join(fixture, 'plugin.json'), JSON.stringify(plugin, null, 2) + '\n');
+  execFileSync('python3', ['scripts/make_release_zip.py', buildName, 'arkmail', version], { cwd: root, stdio: 'pipe' });
 }
 
 test('ZIP ma dwa pliki w katalogu glownym, nazwe ArkMail i deterministyczne bajty', () => {
@@ -55,24 +71,27 @@ with zipfile.ZipFile(${JSON.stringify(zip)}) as z:
   }
 });
 
-test('produkcyjny build wybiera nowy stabilny ZIP i pomija diagnostyczny', () => {
+test('produkcyjny build wybiera biezacy stabilny ZIP i pomija stary oraz diagnostyczny', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-production-build-'));
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(root, 'releases'), { recursive: true });
-  fs.copyFileSync(path.join(REPO, 'scripts/build.js'), path.join(root, 'scripts/build.js'));
-  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'), 'dir');
-  for (const zip of ['arkmail_1_30_25.zip', 'arkmail_1_30_26.zip', 'arkmail_1_30_25_debug_2.zip']) {
-    assert.ok(fs.existsSync(path.join(REPO, 'releases', zip)), `brak ZIP-a: ${zip}`);
-    fs.copyFileSync(path.join(REPO, 'releases', zip), path.join(root, 'releases', zip));
+  for (const script of ['build.js', 'make_release_zip.py']) {
+    fs.copyFileSync(path.join(REPO, 'scripts', script), path.join(root, 'scripts', script));
   }
+  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'), 'dir');
+  const current = `arkmail_${VERSION.replace(/[.-]/g, '_')}.zip`;
+  fs.copyFileSync(path.join(REPO, 'releases', current), path.join(root, 'releases', current));
+  makeFixtureZip(root, '0.0.1');
+  makeFixtureZip(root, `${VERSION}-debug.999`);
   execFileSync(process.execPath, ['scripts/build.js'], { cwd: root, stdio: 'pipe' });
   const index = JSON.parse(fs.readFileSync(path.join(root, 'dist/index.json'), 'utf8'));
-  assert.deepEqual(index.plugins.map((plugin) => plugin.zip), ['arkmail_1_30_26.zip']);
+  assert.deepEqual(index.plugins.map((plugin) => plugin.zip), [current]);
 });
 
-test('CI galezi diagnostycznej i naprawczej nie publikuje GitHub Pages', () => {
+test('CI dziala dla main, a GitHub Pages publikuje wylacznie main', () => {
   const workflow = fs.readFileSync(path.join(REPO, '.github/workflows/build.yml'), 'utf8');
-  assert.match(workflow, /branches: \[main, debug\/arkmail-1\.30\.25, fix\/arkmail-1\.30\.25\]/);
+  assert.match(workflow, /branches: \[main\]/);
+  assert.doesNotMatch(workflow, /debug\/arkmail|fix\/arkmail/);
   assert.match(workflow, /- if: github\.ref == 'refs\/heads\/main'\n\s+uses: actions\/upload-pages-artifact@v3/);
   assert.match(workflow, /  deploy:\n    needs: build\n    if: github\.ref == 'refs\/heads\/main'/);
 });
