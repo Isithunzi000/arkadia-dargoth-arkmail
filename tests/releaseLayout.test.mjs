@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const VERSION = '1.30.25-debug.1';
+const VERSION = '1.30.25-debug.2';
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -61,7 +61,7 @@ test('produkcyjny build pomija diagnostyczny ZIP', () => {
   fs.mkdirSync(path.join(root, 'releases'), { recursive: true });
   fs.copyFileSync(path.join(REPO, 'scripts/build.js'), path.join(root, 'scripts/build.js'));
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'), 'dir');
-  for (const zip of ['arkmail_1_30_25.zip', 'arkmail_1_30_25_debug_1.zip']) {
+  for (const zip of ['arkmail_1_30_25.zip', 'arkmail_1_30_25_debug_2.zip']) {
     assert.ok(fs.existsSync(path.join(REPO, 'releases', zip)), `brak ZIP-a: ${zip}`);
     fs.copyFileSync(path.join(REPO, 'releases', zip), path.join(root, 'releases', zip));
   }
@@ -70,9 +70,9 @@ test('produkcyjny build pomija diagnostyczny ZIP', () => {
   assert.deepEqual(index.plugins.map((plugin) => plugin.zip), ['arkmail_1_30_25.zip']);
 });
 
-test('CI galezi diagnostycznej nie publikuje GitHub Pages', () => {
+test('CI galezi diagnostycznej i naprawczej nie publikuje GitHub Pages', () => {
   const workflow = fs.readFileSync(path.join(REPO, '.github/workflows/build.yml'), 'utf8');
-  assert.match(workflow, /branches: \[main, debug\/arkmail-1\.30\.25\]/);
+  assert.match(workflow, /branches: \[main, debug\/arkmail-1\.30\.25, fix\/arkmail-1\.30\.25\]/);
   assert.match(workflow, /- if: github\.ref == 'refs\/heads\/main'\n\s+uses: actions\/upload-pages-artifact@v3/);
   assert.match(workflow, /  deploy:\n    needs: build\n    if: github\.ref == 'refs\/heads\/main'/);
 });

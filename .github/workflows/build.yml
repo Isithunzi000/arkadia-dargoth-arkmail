@@ -2,7 +2,7 @@ name: Build plugins
 
 on:
   push:
-    branches: [main, debug/arkmail-1.30.25]
+    branches: [main, debug/arkmail-1.30.25, fix/arkmail-1.30.25]
     paths:
       - "releases/*.zip"
       - "scripts/**"
