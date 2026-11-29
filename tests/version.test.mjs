@@ -108,6 +108,26 @@ test('dokumentacja: pomoc edytora zawiera komplet komend i wariant pustego porzu
   assert.match(protocol, /nie wysyla samodzielnie pozostalych komend\s+edytora/);
 });
 
+test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
+  const plan = fs.readFileSync(path.join(REPO, 'docs/PLAN-WDROZENIA-POPRAWEK.md'), 'utf8');
+  for (const section of [
+    '## 1. Filtry',
+    '## 2. Diagnostyka',
+    '## 3. Edytor i protokol',
+    '## 4. Plan wdrozenia',
+    '## 5. Kryteria zakonczenia',
+  ]) {
+    assert.ok(plan.includes(section), `PLAN-WDROZENIA-POPRAWEK.md: brak sekcji ${section}`);
+  }
+  for (const finding of [
+    'searchDraft', 'deletionDraft', 'DiagnosticsLog',
+    'ArchiveDownloadDiagnostic', 'WaitDiagnostic',
+    'Zaniechane. Brak tekstu.', '~udw', 'Usunac ten dokument',
+  ]) {
+    assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
+  }
+});
+
 test('dokumentacja: docelowy magazyn archiwum jest opisany jako IndexedDB', () => {
   const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
   assert.match(protocol, /Trwalosc: IndexedDB per postac/);
