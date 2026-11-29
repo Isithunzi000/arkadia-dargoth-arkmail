@@ -1,6 +1,7 @@
 # Plan wdrozenia poprawek ArkMail
 
-Status: dokument roboczy, przygotowany 2026-11-29 dla wersji 1.30.26.
+Status: dokument roboczy, przygotowany 2026-11-29 dla wersji 1.30.26,
+uzupelniony 2026-11-30 o lamane naglowki oraz UDW.
 Ma zachowac wyniki analizy niezaleznie od historii czatu. Usunac ten dokument
 i jego test kontrolny po wykonaniu, zweryfikowaniu oraz wydaniu wszystkich
 opisanych ponizej poprawek.
@@ -155,6 +156,8 @@ Pelna pomoc `~?` / `~h` zostala zapisana w `docs/PROTOCOL.md`. Obejmuje
 `~udw` oraz `!<komenda>`. Dokument zaznacza, ze ArkMail nie automatyzuje
 obecnie wszystkich tych komend.
 
+### 3.1 Porzucenie pustego edytora
+
 Przekazany protokol potwierdza rowniez pusta odpowiedz:
 
 ```text
@@ -179,23 +182,167 @@ Przed poprawka trzeba dodac lokalne testy, ktore na starym kodzie wykaza:
 Po poprawce wszystkie te przypadki maja konczyc sie spokojnym porzuceniem,
 bez dodatkowej komendy i bez bledu dla uzytkownika.
 
+### 3.2 Lamane naglowki listu
+
+#### Diagnoza i porownanie
+
+Problem dotyczy naglowkow odczytywanego listu, a nie zawijania tresci w
+`letterRender` ani zawijanego wiersza listingu. Serwer moze przeniesc dalsza
+czesc `Temat`, `Do`, `DW` albo `UDW` do kolejnej linii zaczynajacej sie
+co najmniej dwoma bialymi znakami.
+
+Delwing ma w `src/client/scripts/poczta.ts` stan `lastHeaderField` oraz
+`letterContinuationPattern = /^\s{2,}(.+)$/`. Kontynuacje `Od`, `Temat`,
+`Do` i `DW` przycina i dokleja z jedna spacja. Test E2E potwierdza lamane
+`Do` wraz z pozniejszym uzyciem pelnej listy odbiorcow w odpowiedzi
+wszystkim. Dla lamanego `Temat` i `DW` obsluga wynika z kodu, ale w
+sprawdzonych testach nie ma osobnych przypadkow. Delwing nie ma wzorca
+odczytu `UDW`; taka linia moze zostac pominieta, a jej kontynuacja moze
+zostac blednie doklejona do wczesniejszego `Do` albo `DW`. Tego zachowania
+nie wolno przenosic do ArkMaila.
+
+ArkMail rozpoznaje jednoliniowe `DW` i `UDW` wspolnym wzorcem w
+`parseLetterHeaderLine()` i zapisuje je jako `dw`, a nastepnie `cc`.
+Potwierdzaja to testy parsera, pelnego odczytu, archiwum, odpowiedzi oraz
+eksportu. Natomiast `PagerSession` w `src/arkmail/core/session/pager.ts`
+nie przechowuje ostatniego naglowka. Przed `Data` kazda niepasujaca linia
+jest pomijana, wiec kontynuacja nie trafia ani do naglowka, ani do tresci.
+Odczyt moze zakonczyc sie bez bledu z niepelnymi danymi, ktore nastepnie
+zasila archiwum, odpowiedzi i eksport. Sprawdzone testy nie zawieraja
+wcietych kontynuacji naglowkow.
+
+#### Docelowy zakres poprawki
+
+- `PagerSession` ma sledzic ostatni rozpoznany naglowek wyspecjalizowanym
+  stanem, analogicznym funkcjonalnie do `lastHeaderField`, bez kopiowania
+  luki Delwinga przy UDW.
+- Kontynuacje rozpoznawac tylko przed zakonczeniem naglowkow przez `Data`
+  i tylko dla `od`, `temat`, `do` oraz `dw`. Wzorzec `DW` i `UDW` ma nadal
+  ustawiac wspolne pole `dw`, wiec kontynuacja UDW nigdy nie moze zasilic
+  `Do` ani zwyklego `DW` przez przypadkowo zachowany stan innego pola.
+- Kontynuacja jest dopuszczalna bezposrednio po obslugiwanym naglowku albo
+  po jego wczesniejszej kontynuacji. Inna niepasujaca linia konczy ten
+  kontekst zamiast przypisywac pozniejsze dane do ostatniego znanego pola.
+- Kazdy fragment kontynuacji przycinac zewnetrznie i dolaczac jedna spacja.
+  Nie zostawiac spacji poczatkowej przy pustym `Do`, nie zmieniac przecinkow,
+  spojnikow, kolejnosci, powtorzen ani wielkosci liter i nie deduplikowac
+  odbiorcow.
+- `Data` nadal konczy naglowki. Wciete linie tresci po dacie maja trafiac do
+  `body` bez zmian; nie wolno sklejac daty ani filtrowac wcietej tresci.
+- Nie zmieniac parsera listingu, zawijania tresci ani istniejacego kontraktu
+  odczytu UDW jako `dw`/`cc`. Rozdzielenie DW i UDW w modelu archiwum jest
+  poza tym zakresem i nie moze zostac wykonane przy okazji.
+
+#### Testy do napisania przed implementacja
+
+1. Osobno lamane `Temat`, `Do`, `DW` i `UDW`, kazde z jedna oraz z kilkoma
+   kontynuacjami; wynik ma zawierac wszystkie fragmenty w kolejnosci i byc
+   polaczony dokladnie jedna spacja.
+2. Puste `Do` z kontynuacja bez spacji poczatkowej oraz wielolinijkowe `Do`
+   z przecinkami i spojnikiem bez lokalnej normalizacji lub deduplikacji.
+3. Regresja jednoliniowych naglowkow: obecne wyniki parsera, pagera, UDW jako
+   `cc` oraz pelnego listu pozostaja identyczne.
+4. Lamane UDW konczy sie w `cc`, nie zmienia `to`, nie gubi fragmentow i nie
+   przenosi stanu na kolejny naglowek.
+5. Nieznana linia przed `Data` przerywa kontekst kontynuacji. Linia przed
+   pierwszym obslugiwanym naglowkiem nie moze utworzyc ani zmienic wartosci.
+6. `Data` zamyka naglowki, a wciete i puste linie body pozostaja bajtowo w
+   tresci, rowniez gdy wygladaja jak kontynuacja.
+7. Integracja: lamane `Do` zasila pelna odpowiedz wszystkim; lamane `DW` i
+   `UDW` zasilaja zakres `Tylko DW`; zapis do archiwum, ponowne otwarcie i
+   eksport TXT zachowuja sklejone wartosci.
+8. Kazdy nowy test najpierw ma zakonczyc sie czerwienia na starym kodzie.
+   Dopiero potem test i poprawka trafiaja do jednego commita.
+
+### 3.3 UDW przy tworzeniu listu
+
+#### Potwierdzony protokol i braki
+
 `~udw` jest potwierdzone w protokole, ale `ComposeInput` i `EditorSession`
-nie implementuja UDW. To osobna funkcja, niewchodzaca w zakres powyzszej
-naprawy bez osobnej decyzji. Nowy zapis konsoli dokumentuje juz poprawny
-przebieg: komenda `~udw <imie>` przy numerze wiersza, dokladna odpowiedz
-`Imie dodane do listy UDW.`, powrot do tego samego numeru bez dodania tresci
-oraz `Zaniechane. Brak tekstu.` i zwykly prompt po nastepnym `~q`.
-Potwierdzenie UDW nie moze byc traktowane jako wynik wysylki ani zakonczenie
-edytora. Adresat, temat, DW i UDW nie zmieniaja faktu, ze lista bez linii
-tresci jest pusta.
+nie implementuja UDW. Formularz, `ComposeValidationInput`, `composeDraft`,
+walidacja, advisory i handler rowniez nie maja tego pola. Nowy zapis konsoli
+dokumentuje poprawny przebieg: komenda `~udw <imie>` przy numerze wiersza,
+dokladna odpowiedz `Imie dodane do listy UDW.`, powrot do tego samego numeru
+bez dodania tresci oraz `Zaniechane. Brak tekstu.` i zwykly prompt po
+nastepnym `~q`. Potwierdzenie UDW nie moze byc traktowane jako wynik wysylki
+ani zakonczenie edytora. Adresat, temat, DW i UDW nie zmieniaja faktu, ze
+lista bez linii tresci jest pusta.
 
 Nadal nie wiadomo, jak serwer odpowiada przy blednym lub powtorzonym imieniu
 UDW, wielu argumentach oraz jak wyglada pomyslne wyslanie takiego listu.
-Przekazany zapis nie zawiera klas GMCP i nie jest dowodem dla `~dw`. Dlatego
-ta obserwacja uzupelnia protokol i test pustego porzucenia, ale nie wystarcza
-do pelnej automatyzacji UDW. Pomoc nie opisuje tez promptow i odpowiedzi
-podtrybow `~a`, `~i` oraz `~p`, wiec nie wystarcza do ich bezpiecznej
-automatyzacji.
+Przekazany zapis nie zawiera klas GMCP i nie jest dowodem dla `~dw`. Nie
+wolno wymyslac tych odpowiedzi ani przenosic zalozen z poczatkowego etapu
+adresata na edytor z otwarta trescia. Pomoc nie opisuje tez promptow i
+odpowiedzi podtrybow `~a`, `~i` oraz `~p`, wiec pozostaja one poza zakresem.
+
+#### Decyzja projektowa
+
+- Dodac opcjonalne `UDW` do formularza, `ComposeValidationInput`,
+  `composeDraft`, czyszczenia szkicu, podpowiedzi, walidacji i advisory.
+  Pole ma uzywac tych samych regul znakow, separatorow i grup co DW, ale
+  pozostawac niezalezne od `adresat` i `dw`.
+- Handler najpierw rozwinie dokladna, niekolidujaca lokalna grupe przez
+  istniejace `expandLocalGroup()`. Nastepnie zbuduje uporzadkowana liste
+  odbiorcow UDW przez `splitRecipients()` z pelnym zbiorem
+  `knownRecipientNames()`, aby zachowac najdluzsze znane nazwy
+  wielowyrazowe. Nie wolno stosowac samego podzialu `split(/\s+/)` jak w
+  Delwingu, bo rozrywa takie nazwy.
+- `unknownRecipients()` ma objac rowniez UDW. Ostrzezenie nadal tylko
+  informuje i nie blokuje wysylki. Zachowac kolejnosc i powtorzenia, bez
+  lokalnego limitu oraz bez deduplikacji; alias kolidujacy z grupa nadal
+  wygrywa z rozwinieciem grupy.
+- Do `EditorSession` przekazac przygotowana liste jako
+  `udw?: readonly string[]`. To jedyny nowy sposob przeksztalcenia pola na
+  komendy; surowe `adresat` i `dw` zachowuja dotychczasowy kontrakt i nie
+  podlegaja tej konwersji.
+- Po potwierdzeniu gotowosci edytora, a przed pierwsza linia tresci, wysylac
+  po jednej komendzie `~udw <imie>` na odbiorce. Kolejna komenda moze zostac
+  wyslana dopiero po odpowiedzi zgodnej z potwierdzonym wzorcem
+  `<imie> dodane do listy UDW.`. Potwierdzenie i powrot tego samego numeru
+  wiersza nie oznaczaja tresci, wysylki ani zamkniecia edytora.
+- Tresc i `**` wyslac dopiero po potwierdzeniu wszystkich komend UDW. Tresc
+  nie moze wyprzedzic potwierdzen UDW. Puste UDW nie wysyla zadnej komendy i
+  pozostawia dotychczasowa sekwencje adresat/temat/DW/tresc bez zmian.
+- Brak potwierdzenia, nieznana odpowiedz lub rozpoznany blad maja zatrzymac
+  transakcje przed trescia i `**`. Szkic z UDW zostaje w formularzu, nie
+  wolno pokazac sukcesu ani wyczyscic pol. Nie wysylac `~q` w ciemno;
+  kontrolowane zamkniecie jest dopuszczalne tylko przy potwierdzonym
+  otwarciu edytora i zgodnie z zasadami bezpiecznego timeoutu.
+- Implementacja ma byc fail-closed dla nieznanych odpowiedzi: zatrzymanie
+  przed trescia jest wazniejsze niz zgadniete zamkniecie edytora. Nie
+  dokumentowac nieznanego bledu jako potwierdzonego zachowania serwera.
+- Osobne pole UDW dotyczy tworzenia listu. Istniejace mapowanie odczytanego
+  UDW do `dw`/`cc`, zakres odpowiedzi `Tylko DW`, archiwum i eksport pozostaja
+  bez zmian, zgodnie z obecnymi testami.
+
+#### Testy do napisania przed implementacja
+
+1. Formularz zawiera `UDW (opcjonalnie)` z podpowiedziami jak DW. Draft
+   przetrwa zwykly rerender, a `Wyczysc pola listu`, `writeTo()` oraz sukces
+   wysylki czyszcza rowniez UDW.
+2. Walidacja formularza i handlera przyjmuje poprawne separatory, odrzuca
+   zakazane znaki i wolny spojnik `i`, a puste UDW jest dozwolone.
+3. Rozwiniecie grupy, konflikt grupy z aliasem, advisory nieznanych osob oraz
+   znane nazwy wielowyrazowe obejmuja UDW bez zmiany `adresat` i `dw`.
+4. Lista odbiorcow zachowuje kolejnosc, powtorzenia, mieszane separatory i
+   duza liczbe wpisow; znana nazwa wielowyrazowa trafia do jednej komendy,
+   nigdy do kilku przez podzial po spacjach.
+5. Dla zera, jednego i wielu odbiorcow UDW komendy sa wysylane sekwencyjnie:
+   `napisz list`, potwierdzone etapy naglowkow, gotowosc edytora, kolejne
+   `~udw` po potwierdzeniach, dopiero potem tresc i `**`.
+6. Brak kolejnego potwierdzenia UDW oznacza zero linii tresci i zero `**`.
+   Potwierdzenie UDW z powtorzonym numerem wiersza nie przesuwa licznika
+   tresci i nie konczy operacji wynikiem `wyslany` albo `gotowy`.
+7. Puste UDW pozostawia wszystkie obecne komendy i ich kolejnosc identyczne.
+   Timeout, anulowanie i nieznana odpowiedz nie wyciekaja trescia do gry ani
+   nie wysylaja nieuzasadnionego `~q`.
+8. `Zaniechane. Brak tekstu.` po wczesniejszym potwierdzeniu UDW korzysta z
+   poprawki z sekcji 3.1 i konczy sie spokojnym porzuceniem.
+9. Blad lub niepewny wynik zachowuje caly szkic z UDW i pozwala ponowic bez
+   duplikowania starej sesji; dopiero wynik `wyslany` albo `gotowy` czysci
+   formularz i uruchamia dotychczasowe odswiezenia.
+10. Testy uzywaja wylacznie syntetycznych nazw i mockowanego transportu.
+    Nie wysylac probnych listow ani polecen do gry bez osobnej zgody.
 
 ## 4. Lokalne usuwanie jednego aliasu
 
@@ -345,7 +492,33 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 - [ ] Uruchomic testy edytora, handlera UI i pelny zestaw wymagany dla kodu.
 - [ ] Zapisac test i poprawke jednym commitem, nastepnie potwierdzic CI.
 
-### Krok 2: reset filtrow i ochrona kontekstu
+### Krok 2: pelne odczyty lamanych naglowkow
+
+- [ ] Dodac wskazane wyzej testy kontynuacji i sprawdzic ich czerwien
+      lokalnie na starym kodzie.
+- [ ] Dodac do `PagerSession` jednoznaczny stan ostatniego naglowka oraz
+      sklejanie kontynuacji przed `Data`, z obsluga `DW` i `UDW`.
+- [ ] Sprawdzic regresje jednoliniowych naglowkow, granice body oraz wplyw na
+      archiwum, odpowiedzi i eksport.
+- [ ] Uruchomic testy parsera, pagera, archiwum, odpowiedzi, eksportu i pelny
+      zestaw wymagany dla kodu.
+- [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
+
+### Krok 3: UDW przy tworzeniu listu
+
+- [ ] Dodac wskazane wyzej testy formularza, walidacji, listy odbiorcow,
+      transakcji edytora i handlera; sprawdzic ich czerwien lokalnie.
+- [ ] Dodac niezalezne pole UDW do calego przeplywu szkicu i wysylki, bez
+      zmiany dotychczasowego kontraktu `adresat` i `dw`.
+- [ ] Wysylac kolejne `~udw` dopiero po potwierdzeniach i zatrzymywac
+      niepotwierdzona transakcje przed trescia oraz `**`.
+- [ ] Sprawdzic puste UDW jako pelna regresje obecnej sekwencji, zachowanie
+      szkicu przy bledzie oraz bezpieczne timeouty i anulowanie.
+- [ ] Uruchomic testy walidacji, odbiorcow, edytora, handlera, UI i pelny
+      zestaw wymagany dla kodu. Nie wykonywac prob w grze bez osobnej zgody.
+- [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
+
+### Krok 4: reset filtrow i ochrona kontekstu
 
 - [ ] Dodac testy zmiany skrzynki, zakladki, podwidoku i poznej odpowiedzi.
 - [ ] Sprawdzic ich czerwien lokalnie na starym kodzie.
@@ -357,7 +530,7 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 - [ ] Uruchomic testy wyszukiwania, filtrow, Usuwania, UI oraz pelny zestaw.
 - [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
-### Krok 3: usuniecie diagnostyki
+### Krok 5: usuniecie diagnostyki
 
 - [ ] Oddzielic testy funkcjonalne od odczytu rejestrow diagnostycznych.
 - [ ] Dodac czerwony lokalnie test statyczny obecnosci diagnostyki w zrodle
@@ -369,7 +542,7 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
       zestaw. Nastepnie potwierdzic CI i wykonac zdalne testy E2E wlasciwe
       dla zmienionego kodu, bez lokalnej macierzy.
 
-### Krok 4: lokalne usuwanie jednego aliasu
+### Krok 6: lokalne usuwanie jednego aliasu
 
 - [ ] Dodac wskazane wyzej testy i sprawdzic ich czerwien lokalnie.
 - [ ] Dodac `onDeleteAlias?(name: string)` oraz minimalny handler zmieniajacy
@@ -382,7 +555,7 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
       wymagany dla kodu. Nie uruchamiac lokalnej macierzy E2E.
 - [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
-### Krok 5: wydanie i zamkniecie dokumentu
+### Krok 7: wydanie i zamkniecie dokumentu
 
 - [ ] Ustalic kolejny numer semver na podstawie faktycznie wdrozonego zakresu.
 - [ ] Zbudowac deterministyczna paczke i sprawdzic jej zawartosc oraz SHA-256.
@@ -408,6 +581,13 @@ Ostateczny stan ma spelniac wszystkie warunki:
 - w wersji stabilnej nie ma przycisku `Diag`, trzech rejestrow ani ich
   instrumentacji;
 - pusty edytor konczy sie poprawnie dla obu potwierdzonych komunikatow;
+- lamane `Temat`, `Do`, `DW` i `UDW` sa odczytywane w calosci, a ich pelne
+  wartosci zachowuja sie w archiwum, odpowiedziach i eksporcie;
+- jednoliniowe naglowki i wciete linie tresci pozostaja regresyjnie bez zmian;
+- opcjonalne UDW jest dostepne przy tworzeniu listu, a kazde `~udw` ma
+  potwierdzenie przed wyslaniem kolejnej komendy, tresci i `**`;
+- niepotwierdzone UDW nie powoduje wyslania tresci, falszywego sukcesu ani
+  utraty szkicu; puste UDW nie zmienia dotychczasowej transakcji;
 - kazdy alias mozna usunac lokalnie osobnym przyciskiem z dwuklikiem, bez
   komendy do gry i bez zmiany aliasu na serwerze;
 - usuniecie aliasu nie zmienia `people`, grup ani eksportu; kontakty pochodne
