@@ -202,24 +202,38 @@ zostac blednie doklejona do wczesniejszego `Do` albo `DW`. Tego zachowania
 nie wolno przenosic do ArkMaila.
 
 ArkMail rozpoznaje jednoliniowe `DW` i `UDW` wspolnym wzorcem w
-`parseLetterHeaderLine()` i zapisuje je jako `dw`, a nastepnie `cc`.
-Potwierdzaja to testy parsera, pelnego odczytu, archiwum, odpowiedzi oraz
-eksportu. Natomiast `PagerSession` w `src/arkmail/core/session/pager.ts`
-nie przechowuje ostatniego naglowka. Przed `Data` kazda niepasujaca linia
-jest pomijana, wiec kontynuacja nie trafia ani do naglowka, ani do tresci.
-Odczyt moze zakonczyc sie bez bledu z niepelnymi danymi, ktore nastepnie
-zasila archiwum, odpowiedzi i eksport. Sprawdzone testy nie zawieraja
-wcietych kontynuacji naglowkow.
+`parseLetterHeaderLine()` i blednie zapisuje oba jako `dw`, a nastepnie `cc`.
+Ten sam kontrakt powtarzaja `LetterContent`, `ArchiveHeaders`, szczegoly UI,
+eksport i odpowiedzi. Istniejace testy utrwalaja wiec niepoprawne scalenie,
+zamiast chronic wlasciwe rozroznienie. Dodatkowo `PagerSession` w
+`src/arkmail/core/session/pager.ts` nie przechowuje ostatniego naglowka.
+Przed `Data` kazda niepasujaca linia jest pomijana, wiec kontynuacja nie
+trafia ani do naglowka, ani do tresci. Odczyt moze zakonczyc sie bez bledu
+z niepelnymi danymi, ktore nastepnie zasila archiwum, odpowiedzi i eksport.
+Sprawdzone testy nie zawieraja wcietych kontynuacji naglowkow.
+
+`docs/PROTOCOL.md` opisuje rowniez widok naglowka zalezny od kopii. Widok
+nadawcy zawiera `Od`, `Do`, `DW` i `UDW`. Widok odbiorcy z `Do` albo `DW`
+zawiera `Od`, `Do` i `DW`, bez `UDW`. Odbiorca UDW widzi `Od`, `Do` i `DW`;
+serwer pokazuje go w DW obok zwyklych odbiorcow DW, ale nie pokazuje pola
+`UDW`. Oznacza to, ze rozdzielenie pol jest wymagane tam, gdzie serwer je
+przekazal. Z kopii odbiorcy nie wolno rekonstruowac pierwotnego UDW.
 
 #### Docelowy zakres poprawki
 
+- `LetterHeaderField` ma rozrozniac `dw` i `udw`. Osobne wzorce parsera maja
+  odwzorowywac `DW -> dw/cc` oraz `UDW -> udw/bcc`. UDW nie moze zasilic pola dw/cc.
+- `LetterContent` otrzymuje `bcc: string | null`. `PagerSession` zapisuje `DW`
+  w `cc`, a `UDW` w `bcc`; pusty `Do` i brak `UDW` pozostaja prawidlowymi
+  danymi. Nie zmieniac stabilnych identyfikatorow archiwum ani pola `party`
+  pochodzacego z listingu.
 - `PagerSession` ma sledzic ostatni rozpoznany naglowek wyspecjalizowanym
   stanem, analogicznym funkcjonalnie do `lastHeaderField`, bez kopiowania
   luki Delwinga przy UDW.
 - Kontynuacje rozpoznawac tylko przed zakonczeniem naglowkow przez `Data`
-  i tylko dla `od`, `temat`, `do` oraz `dw`. Wzorzec `DW` i `UDW` ma nadal
-  ustawiac wspolne pole `dw`, wiec kontynuacja UDW nigdy nie moze zasilic
-  `Do` ani zwyklego `DW` przez przypadkowo zachowany stan innego pola.
+  i tylko dla `od`, `temat`, `do`, `dw` oraz `udw`. Kontynuacja UDW trafia
+  wylacznie do `bcc`; nigdy do `to` ani `cc`. Kontynuacja DW trafia wylacznie
+  do `cc`.
 - Kontynuacja jest dopuszczalna bezposrednio po obslugiwanym naglowku albo
   po jego wczesniejszej kontynuacji. Inna niepasujaca linia konczy ten
   kontekst zamiast przypisywac pozniejsze dane do ostatniego znanego pola.
@@ -229,30 +243,69 @@ wcietych kontynuacji naglowkow.
   odbiorcow.
 - `Data` nadal konczy naglowki. Wciete linie tresci po dacie maja trafiac do
   `body` bez zmian; nie wolno sklejac daty ani filtrowac wcietej tresci.
-- Nie zmieniac parsera listingu, zawijania tresci ani istniejacego kontraktu
-  odczytu UDW jako `dw`/`cc`. Rozdzielenie DW i UDW w modelu archiwum jest
-  poza tym zakresem i nie moze zostac wykonane przy okazji.
+- Ten widok nadawcy zachowuje trzy osobne listy: `to`, `cc` i `bcc`. Ten
+  widok odbiorcy zapisuje dokladnie to, co zwrocil serwer. Gdy odbiorca UDW
+  widzi siebie jako `DW`, ArkMail pozostawia go w `cc`, ustawia `bcc` jako
+  brak naglowka i nie probuje odzyskac pierwotnej klasyfikacji.
+- `ArchiveHeaders` otrzymuje `bcc?: string | null`. Przy nowym pelnym odczycie
+  `null` oznacza potwierdzony brak naglowka UDW w tej kopii, a napis jego
+  obecnosc. Brak wlasciwosci w starym rekordzie oznacza dane nieznane, nie
+  brak UDW.
+  `archiveLetterContent()`, walidacja zapisu, ponowne otwarcie, szczegoly UI
+  i eksport TXT maja zachowywac te trzy stany.
+- Nie wykonywac automatycznej migracji starych scalonych rekordow. Nie da sie
+  wiarygodnie ustalic, ktora czesc starego `cc` powstala z `DW`, a ktora z
+  `UDW`. Nie kasowac takich danych i nie przepisywac braku `bcc` jako
+  potwierdzonego `null`; nowe pelne odczyty maja juz zapisywac pola osobno.
+- Eksport i szczegoly maja pokazywac `UDW` jako osobna etykiete wylacznie dla
+  rzeczywiscie odczytanego `bcc`. Lokalne wyszukiwanie, kontakty pochodne i
+  nazwy plikow, ktore dotychczas widzialy UDW przez scalone `cc`, maja objac
+  rowniez `bcc`, ale bez przedstawiania go jako DW.
+- `ReplyAllPrefill` i `composeDraft` maja przenosic UDW do osobnego `udw`.
+  Zakres `Tylko DW` korzysta wylacznie z `cc`, nigdy z `bcc`; `Tylko DO`
+  pozostaje bez zmian. Odpowiedz wszystkim z kopii nadawcy zachowuje UDW jako
+  UDW, bez przenoszenia go do adresata ani DW. Nie wolno promowac samych
+  odbiorcow UDW do innego pola tylko po to, aby uzyskac niepusty prefill.
+- W kopii odbiorcy nie ma `bcc`, wiec odpowiedzi korzystaja tylko z widocznych
+  pol. Istniejace pomijanie aktualnej postaci nadal obowiazuje; jesli serwer
+  pokazal odbiorce UDW tylko jego wlasne `DW`, zakres `Tylko DW` ma zakonczyc
+  sie istniejacym pustym wynikiem, a nie proba rekonstrukcji odbiorcow.
+- Nie zmieniac parsera listingu ani zawijania tresci. Nie przenosic do modelu
+  zalozen z innych programow pocztowych; jedynym zrodlem jest widok Arkadii.
 
 #### Testy do napisania przed implementacja
 
-1. Osobno lamane `Temat`, `Do`, `DW` i `UDW`, kazde z jedna oraz z kilkoma
+1. Parser i pelny odczyt rozdzielaja jednoliniowe `Do`, `DW` i `UDW` na `to`,
+   `cc` i `bcc`. Zadna kombinacja nie zapisuje UDW w `cc` ani DW w `bcc`.
+2. Cztery przypadki perspektyw: nadawca, odbiorca `Do`, odbiorca `DW` i
+   odbiorca UDW. Ostatni ma siebie w `cc`, brak `bcc` i brak informacji o
+   pozostalych ukrytych odbiorcach; plugin nie rekonstruuje UDW.
+3. Osobno lamane `Temat`, `Do`, `DW` i `UDW`, kazde z jedna oraz z kilkoma
    kontynuacjami; wynik ma zawierac wszystkie fragmenty w kolejnosci i byc
-   polaczony dokladnie jedna spacja.
-2. Puste `Do` z kontynuacja bez spacji poczatkowej oraz wielolinijkowe `Do`
+   polaczony dokladnie jedna spacja. Kontynuacja UDW trafia tylko do `bcc`.
+4. Puste `Do` z kontynuacja bez spacji poczatkowej oraz wielolinijkowe `Do`
    z przecinkami i spojnikiem bez lokalnej normalizacji lub deduplikacji.
-3. Regresja jednoliniowych naglowkow: obecne wyniki parsera, pagera, UDW jako
-   `cc` oraz pelnego listu pozostaja identyczne.
-4. Lamane UDW konczy sie w `cc`, nie zmienia `to`, nie gubi fragmentow i nie
-   przenosi stanu na kolejny naglowek.
-5. Nieznana linia przed `Data` przerywa kontekst kontynuacji. Linia przed
+5. Regresja jednoliniowych `Od`, `Temat`, `Do` i `DW`: ich dotychczasowe
+   wartosci pozostaja identyczne, a brak UDW daje `bcc=null` przy nowym
+   pelnym odczycie.
+6. Nieznana linia przed `Data` przerywa kontekst kontynuacji. Linia przed
    pierwszym obslugiwanym naglowkiem nie moze utworzyc ani zmienic wartosci.
-6. `Data` zamyka naglowki, a wciete i puste linie body pozostaja bajtowo w
+7. `Data` zamyka naglowki, a wciete i puste linie body pozostaja bajtowo w
    tresci, rowniez gdy wygladaja jak kontynuacja.
-7. Integracja: lamane `Do` zasila pelna odpowiedz wszystkim; lamane `DW` i
-   `UDW` zasilaja zakres `Tylko DW`; zapis do archiwum, ponowne otwarcie i
-   eksport TXT zachowuja sklejone wartosci.
-8. Kazdy nowy test najpierw ma zakonczyc sie czerwienia na starym kodzie.
-   Dopiero potem test i poprawka trafiaja do jednego commita.
+8. Archiwum zachowuje `bcc` przy zapisie, ponownym otwarciu, filtrowaniu,
+   kontaktach i eksporcie. Osobno sprawdzic `bcc` jako napis, `null` oraz
+   wlasciwosc nieobecna w starym rekordzie; starych scalonych rekordow nie
+   wolno automatycznie rozdzielac.
+9. Szczegoly UI i TXT pokazuja osobno `DW` i `UDW`. Lamane wartosci zachowuja
+   sie po ponownym otwarciu i eksporcie, bez zmiany etykiet lub kolejnosci.
+10. Odpowiedzi: `Tylko DO` uzywa glownych adresatow, `Tylko DW` wylacznie `cc`,
+    a odpowiedz wszystkim przenosi `bcc` do `udw`. Odbiorca UDW z wlasnym
+    `cc` i pomijaniem aktualnej postaci daje istniejacy pusty wynik. Samo
+    `bcc` nigdy nie jest promowane do `adresat` ani `dw`.
+11. Testy integracyjne obejmuja kopie nadawcy i odbiorcy, ale nie dopisuja
+    niewidocznych pol. Uzywaja wylacznie syntetycznych nazw i tresci.
+12. Kazdy nowy test najpierw ma zakonczyc sie czerwienia na starym kodzie.
+    Dopiero potem test i poprawka trafiaja do jednego commita.
 
 ### 3.3 UDW przy tworzeniu listu
 
@@ -326,9 +379,10 @@ pozostaja one poza zakresem.
 - Implementacja ma byc fail-closed dla nieznanych odpowiedzi: zatrzymanie
   przed trescia jest wazniejsze niz zgadniete zamkniecie edytora. Nie
   dokumentowac nieznanego bledu jako potwierdzonego zachowania serwera.
-- Osobne pole UDW dotyczy tworzenia listu. Istniejace mapowanie odczytanego
-  UDW do `dw`/`cc`, zakres odpowiedzi `Tylko DW`, archiwum i eksport pozostaja
-  bez zmian, zgodnie z obecnymi testami.
+- Pole formularza UDW dotyczy tworzenia listu i odpowiedzi przygotowywanych
+  z kopii nadawcy. Odczyt, rozdzielenie `cc`/`bcc`, perspektywy kopii,
+  `ReplyAllPrefill`, archiwum i eksport realizuje sekcja 3.2. Zadna sciezka
+  nie moze scalac UDW z DW ani rekonstruowac niewidocznych odbiorcow.
 
 #### Testy do napisania przed implementacja
 
@@ -511,24 +565,31 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 - [ ] Uruchomic testy edytora, handlera UI i pelny zestaw wymagany dla kodu.
 - [ ] Zapisac test i poprawke jednym commitem, nastepnie potwierdzic CI.
 
-### Krok 2: pelne odczyty lamanych naglowkow
+### Krok 2: pelne i rozdzielone odczyty naglowkow
 
-- [ ] Dodac wskazane wyzej testy kontynuacji i sprawdzic ich czerwien
-      lokalnie na starym kodzie.
+- [ ] Dodac wskazane wyzej testy kontynuacji, rozdzielenia DW/UDW i czterech
+      perspektyw; sprawdzic ich czerwien lokalnie na starym kodzie.
 - [ ] Dodac do `PagerSession` jednoznaczny stan ostatniego naglowka oraz
-      sklejanie kontynuacji przed `Data`, z obsluga `DW` i `UDW`.
-- [ ] Sprawdzic regresje jednoliniowych naglowkow, granice body oraz wplyw na
-      archiwum, odpowiedzi i eksport.
-- [ ] Uruchomic testy parsera, pagera, archiwum, odpowiedzi, eksportu i pelny
-      zestaw wymagany dla kodu.
+      sklejanie kontynuacji przed `Data`, z osobnymi polami `cc` i `bcc`.
+- [ ] Rozszerzyc `LetterContent`, `ArchiveHeaders`, szczegoly UI i eksport o
+      UDW bez scalania z DW; zachowac trzy stany `bcc` w archiwum.
+- [ ] Rozszerzyc `ReplyAllPrefill` i wejscie `composeDraft` o osobne `udw`:
+      `Tylko DW` uzywa tylko `cc`, a odpowiedz wszystkim zachowuje `bcc` jako
+      `udw`, bez promowania go do innego pola.
+- [ ] Sprawdzic kopie nadawcy i odbiorcow, brak rekonstrukcji UDW, brak
+      automatycznej migracji starych scalonych rekordow, granice body oraz
+      wplyw na archiwum, kontakty, wyszukiwanie, odpowiedzi i eksport.
+- [ ] Uruchomic testy parsera, pagera, archiwum, kontaktow, odpowiedzi,
+      eksportu, UI i pelny zestaw wymagany dla kodu.
 - [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
 ### Krok 3: UDW przy tworzeniu listu
 
 - [ ] Dodac wskazane wyzej testy formularza, walidacji, surowej wartosci UDW,
       transakcji edytora i handlera; sprawdzic ich czerwien lokalnie.
-- [ ] Dodac niezalezne pole UDW do calego przeplywu szkicu i wysylki, bez
-      zmiany dotychczasowego kontraktu `adresat` i `dw`.
+- [ ] Dodac niezalezne pole UDW do formularza, walidacji, advisory i handlera,
+      wykorzystujac przygotowany `composeDraft`, bez zmiany dotychczasowego
+      kontraktu `adresat` i `dw`.
 - [ ] Przekazac do `EditorSession` jedna surowa wartosc UDW, wyslac co najwyzej
       jedno `~udw`, poczekac na odpowiedz w liczbie pojedynczej albo mnogiej
       i zatrzymywac niepotwierdzona transakcje przed trescia oraz `**`.
@@ -601,6 +662,13 @@ Ostateczny stan ma spelniac wszystkie warunki:
 - w wersji stabilnej nie ma przycisku `Diag`, trzech rejestrow ani ich
   instrumentacji;
 - pusty edytor konczy sie poprawnie dla obu potwierdzonych komunikatow;
+- kopia nadawcy zachowuje osobno `Do`, `DW` i `UDW`, a kopia odbiorcy zawiera
+  dokladnie pola zwrocone przez serwer; odbiorca UDW pozostaje DW do siebie,
+  bez rekonstruowania niewidocznego UDW;
+- `cc` i `bcc` sa rozdzielone w parserze, pagerze, archiwum, UI i eksporcie,
+  a stare scalone rekordy nie sa automatycznie migrowane ani kasowane;
+- `Tylko DW` nie korzysta z `bcc`, a odpowiedz wszystkim z kopii nadawcy
+  przenosi UDW wylacznie do UDW;
 - lamane `Temat`, `Do`, `DW` i `UDW` sa odczytywane w calosci, a ich pelne
   wartosci zachowuja sie w archiwum, odpowiedziach i eksporcie;
 - jednoliniowe naglowki i wciete linie tresci pozostaja regresyjnie bez zmian;

@@ -177,6 +177,28 @@ siebie wysłany z samym DW — zweryfikowane w logach). List wysłany z DW
 ląduje u odbiorców DW w odebranych (Od: nadawca, Do: ktoś inny, DW: my).
 Treść kończy się pager promptem.
 
+### Widok naglowkow zalezy od kopii
+
+Widok naglowka zalezy od perspektywy kopii. Zestawienie zanonimizowanych
+przebiegow nadawcy i odbiorcow daje nastepujacy model widocznosci pol:
+
+- Nadawca: `Od`, `Do`, `DW` i `UDW`.
+- Odbiorca z Do: `Od`, `Do` i `DW`, bez `UDW`.
+- Odbiorca z DW: `Od`, `Do` i `DW`, bez `UDW`.
+- Odbiorca z UDW: `Od`, `Do` i `DW`; widzi siebie w DW, ale nie widzi pola `UDW`.
+
+Serwer maskuje wiec ukryta kopie w naglowku odbiorcy. Odbiorca UDW jest
+przedstawiony jako DW wylacznie do siebie i nie widzi pozostalych osob z UDW.
+Nie jest to uniwersalna regula programow pocztowych, lecz model zachowania
+poczty Arkadii ustalony z przekazanych obserwacji.
+
+W kopii nadawcy `Do`, `DW` i `UDW` pozostaja roznymi polami. W kopii odbiorcy
+ArkMail zapisuje dokladnie pola zwrocone przez serwer: gdy serwer pokazal
+czytelnika jako `DW`, plugin nie zmienia tego z powrotem na `UDW`. Z takiej
+kopii nie wolno rekonstruowac pierwotnego UDW ani wnioskowac, czy istnieli
+inni ukryci odbiorcy. Naglowek kopii odbiorcy nie jest globalna lista
+wszystkich adresatow oryginalnego listu.
+
 ## Pager
 
 - Prompt: `[<lo>-<hi> <dostepne-komendy>] (aktualny: <n>) -- ` (spacja na końcu).
@@ -332,7 +354,8 @@ List jest gotowy do wyslania.
 
 `List jest gotowy do wyslania.` potwierdza zapis listu z UDW w niewyslanych.
 Nie jest dowodem fizycznego wyslania ani doreczenia przez zwierze. W szczegolach
-zapisanego listu `Do   : ` moglo byc puste, a jednoliniowy naglowek UDW zawieral
+kopii nadawcy zapisanego listu `Do   : ` moglo byc puste, a jednoliniowy
+naglowek UDW zawieral
 wiele osob rozdzielonych przecinkami i koncowy spojnik ` i `, zgodnie ze
 schematem `UDW  : <odbiorca-1>, <odbiorca-2> i <odbiorca-3>`. Rozni odbiorcy
 zachowali kolejnosc w pokazanym naglowku.

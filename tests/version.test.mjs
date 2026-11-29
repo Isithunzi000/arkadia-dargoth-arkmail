@@ -151,6 +151,31 @@ test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
   }
 });
 
+test('dokumentacja: perspektywy kopii i pola UDW sa rozdzielone', () => {
+  const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
+  for (const finding of [
+    'Widok naglowka zalezy od perspektywy kopii',
+    'Nadawca: `Od`, `Do`, `DW` i `UDW`',
+    'Odbiorca z Do: `Od`, `Do` i `DW`, bez `UDW`',
+    'Odbiorca z DW: `Od`, `Do` i `DW`, bez `UDW`',
+    'Odbiorca z UDW: `Od`, `Do` i `DW`; widzi siebie w DW',
+    'nie widzi pola `UDW`',
+    'nie wolno rekonstruowac pierwotnego UDW',
+  ]) {
+    assert.ok(protocol.includes(finding), `PROTOCOL.md: brak ustalenia ${finding}`);
+  }
+
+  const plan = fs.readFileSync(path.join(REPO, 'docs/PLAN-WDROZENIA-POPRAWEK.md'), 'utf8');
+  for (const finding of [
+    'LetterContent', 'bcc: string | null', 'ArchiveHeaders',
+    'bcc?: string | null', 'ReplyAllPrefill', 'widok nadawcy',
+    'widok odbiorcy', 'UDW nie moze zasilic pola dw/cc',
+    'nie wolno rekonstruowac pierwotnego UDW', 'starych scalonych rekordow',
+  ]) {
+    assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
+  }
+});
+
 test('dokumentacja: docelowy magazyn archiwum jest opisany jako IndexedDB', () => {
   const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
   assert.match(protocol, /Trwalosc: IndexedDB per postac/);
