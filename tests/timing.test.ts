@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   cancelFlag,
-  clearWaitDiagnostics,
   DownloadEta,
-  readWaitDiagnostics,
   waitOrCancel,
   type CancellationFlag,
 } from '../src/arkmail/core/timing';
@@ -34,7 +32,6 @@ async function withFakeClock(
     globalThis.clearTimeout = ((handle: ReturnType<typeof setTimeout>) => {
       (handle as unknown as FakeTimer).cleared = true;
     }) as typeof clearTimeout;
-    clearWaitDiagnostics();
     await run(timers, (value) => {
       now = value;
     });
@@ -42,14 +39,13 @@ async function withFakeClock(
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
     Date.now = realNow;
-    clearWaitDiagnostics();
   }
 }
 
-test('pauza: jeden timer rejestruje planowany i rzeczywisty czas', async () => {
+test('pauza: jeden timer sprzata sie po sukcesie i spoznione wywolanie jest no-op', async () => {
   await withFakeClock(async (timers, setNow) => {
     const flag: CancellationFlag = { cancelled: false };
-    const pending = waitOrCancel(400, flag, 'pobieranie');
+    const pending = waitOrCancel(400, flag);
     assert.deepEqual(timers.map((timer) => timer.ms), [400]);
     assert.equal(flag.waiters?.size, 1);
 
@@ -59,12 +55,8 @@ test('pauza: jeden timer rejestruje planowany i rzeczywisty czas', async () => {
 
     assert.equal(timers[0]!.cleared, true, 'timer jest sprzatany takze po sukcesie');
     assert.equal(flag.waiters?.size, 0);
-    assert.deepEqual(readWaitDiagnostics(), [
-      { stage: 'pobieranie', plannedMs: 400, actualMs: 475, outcome: 'wykonano' },
-    ]);
 
     timers[0]!.callback();
-    assert.equal(readWaitDiagnostics().length, 1, 'spoznione wywolanie nie tworzy kolejnego etapu');
     assert.equal(timers.length, 1, 'nie ma timera nadrabiajacego opoznienie');
   });
 });
@@ -74,7 +66,7 @@ test('pauza: anulowanie natychmiast zdejmuje timer i nasluch', async () => {
     const flag: CancellationFlag = { cancelled: false };
     let cancel: (() => void) | null = null;
     let removed = 0;
-    const pending = waitOrCancel(400, flag, 'skan', (callback) => {
+    const pending = waitOrCancel(400, flag, (callback: () => void) => {
       cancel = callback;
       return () => {
         removed += 1;
@@ -89,9 +81,6 @@ test('pauza: anulowanie natychmiast zdejmuje timer i nasluch', async () => {
     assert.equal(timers[0]!.cleared, true);
     assert.equal(removed, 1);
     assert.equal(flag.waiters?.size, 0);
-    assert.deepEqual(readWaitDiagnostics(), [
-      { stage: 'skan', plannedMs: 400, actualMs: 125, outcome: 'anulowano' },
-    ]);
 
     cancelFlag(flag);
     assert.equal(removed, 1, 'ponowne anulowanie nie powtarza sprzatania');
@@ -101,10 +90,9 @@ test('pauza: anulowanie natychmiast zdejmuje timer i nasluch', async () => {
 test('pauza: wczesniej anulowana flaga nie pozostawia aktywnego timera', async () => {
   await withFakeClock(async (timers) => {
     const flag: CancellationFlag = { cancelled: true };
-    await waitOrCancel(400, flag, 'pobieranie');
+    await waitOrCancel(400, flag);
     assert.equal(timers.length, 1);
     assert.equal(timers[0]!.cleared, true);
-    assert.equal(readWaitDiagnostics()[0]?.outcome, 'anulowano');
   });
 });
 

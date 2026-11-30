@@ -145,11 +145,6 @@ test('dzien 51: cel poza pierwsza strona zostaje, skan jest deterministyczny i z
     assert.equal(h.f.sent.some((command) => command.startsWith('przeczytaj list')), false, 'brak odczytu innego listu');
     assert.equal(notifyText(h.f, 'Nie ma juz w skrzynce'), false, 'luka serwera nie jest falszywym missing');
 
-    const { readArchiveDownloadDiagnostics } = await import('../src/arkmail/core/archiveDownload.js');
-    const diagnostic = readArchiveDownloadDiagnostics().at(-1);
-    assert.equal(diagnostic?.result, 'blad_kotwiczenia');
-    assert.equal(diagnostic?.stage, 'kotwiczenie');
-
     const driver = new IndexedDbStorageDriver(globalThis.indexedDB);
     const storedLetters = await driver.loadAllLetters();
     const storedTarget = storedLetters.foo?.[target.id];

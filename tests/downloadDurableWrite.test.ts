@@ -20,10 +20,6 @@ import {
   WriteThroughStorage,
 } from '../src/arkmail/adapters/writeThroughStorage';
 import {
-  clearArchiveDownloadDiagnostics,
-  readArchiveDownloadDiagnostics,
-} from '../src/arkmail/core/archiveDownload';
-import {
   click,
   notifyText,
   startHarness,
@@ -100,7 +96,6 @@ function clickDownload(h: Harness): void {
 }
 
 async function beginOneRecordDownload(h: Harness): Promise<void> {
-  clearArchiveDownloadDiagnostics();
   clickDownload(h);
   await waitRt(
     () => h.f.sent.some((command) => command.startsWith('listy odebrane przed')),
@@ -129,7 +124,6 @@ function deferred(): { promise: Promise<void>; release: () => void } {
 test('reconnect podczas re-kotwiczenia odrzuca pozny listing i zatrzymuje pobieranie', async () => {
   const h = await startHarness({ archive: [record()] });
   try {
-    clearArchiveDownloadDiagnostics();
     clickDownload(h);
     await waitRt(
       () => h.f.sent.some((command) => command.startsWith('listy odebrane przed')),
@@ -140,13 +134,8 @@ test('reconnect podczas re-kotwiczenia odrzuca pozny listing i zatrzymuje pobier
     h.f.fireEvent('client.disconnect', undefined);
     h.f.fireEvent('client.connect', undefined);
     replayListing(h);
-    await waitRt(
-      () => readArchiveDownloadDiagnostics().length === 1,
-      'wynik anulowania podczas re-kotwiczenia',
-    );
+    await waitRt(() => notifyText(h.f, 'Przerwano pobieranie'), 'zatrzymanie po poznym listingu');
 
-    assert.equal(readArchiveDownloadDiagnostics()[0]?.result, 'anulowano');
-    assert.equal(readArchiveDownloadDiagnostics()[0]?.stage, 'kotwiczenie');
     assert.deepEqual(h.f.sent.slice(commandsBefore), [], 'pozny listing nie otwiera listu');
     assert.deepEqual((await readBack())?.body, [], 'pozny listing nie zapisuje tresci');
   } finally {
@@ -165,13 +154,8 @@ test('reconnect podczas zamykania pagera nie potwierdza odczytu po poznym prompc
     h.f.fireEvent('client.disconnect', undefined);
     h.f.fireEvent('client.connect', undefined);
     h.f.fire('> ', 'prompt');
-    await waitRt(
-      () => readArchiveDownloadDiagnostics().length === 1,
-      'wynik anulowania podczas zamykania pagera',
-    );
+    await waitRt(() => notifyText(h.f, 'Przerwano pobieranie'), 'zatrzymanie po poznym prompcie');
 
-    assert.equal(readArchiveDownloadDiagnostics()[0]?.result, 'anulowano');
-    assert.equal(readArchiveDownloadDiagnostics()[0]?.stage, 'odczyt');
     assert.deepEqual(h.f.sent.slice(commandsBefore), [], 'stara sesja nie wysyla kolejnych komend');
     assert.deepEqual((await readBack())?.body, [], 'pozny prompt nie zatwierdza tresci');
     assert.equal(notifyText(h.f, 'Pobrano: 1 z 1.'), false);
@@ -196,15 +180,11 @@ test('pobrano czeka na trwaly zapis rekordu, a odczyt bazy potwierdza jego tresc
     await waitRt(() => calls === 1, 'rozpoczecie zapisu IndexedDB');
     await new Promise((resolve) => setImmediate(resolve));
 
-    assert.deepEqual(readArchiveDownloadDiagnostics(), [], 'RAM nie wystarcza do wyniku pobrano');
-    assert.equal(notifyText(h.f, 'Pobrano: 1 z 1.'), false, 'podsumowanie tez czeka na zapis');
+    assert.equal(notifyText(h.f, 'Pobrano tresci do archiwum'), false, 'podsumowanie tez czeka na zapis');
     assert.deepEqual((await readBack())?.body, [], 'przed zatwierdzeniem baza ma stary rekord');
 
     gate.release();
-    await waitRt(
-      () => readArchiveDownloadDiagnostics().some((event) => event.result === 'pobrano'),
-      'pobrano po trwalym zapisie',
-    );
+    await waitRt(() => notifyText(h.f, 'Pobrano tresci do archiwum'), 'pobrano po trwalym zapisie');
     assert.deepEqual((await readBack())?.body, ['', BODY]);
     assert.equal(calls, 1, 'jeden zmieniony rekord wymaga jednego zapisu wsadowego');
   } finally {
@@ -223,14 +203,8 @@ test('blad IndexedDB daje blad_zapisu, konkretny komunikat i zostawia rekord do 
   try {
     await beginOneRecordDownload(h);
     replayLetter(h);
-    await waitRt(
-      () => readArchiveDownloadDiagnostics().length === 1,
-      'koncowy wynik bledu zapisu',
-    );
+    await waitRt(() => notifyText(h.f, WRITE_ERROR), 'koncowy wynik bledu zapisu');
 
-    const events = readArchiveDownloadDiagnostics();
-    assert.equal(events[0]?.result, 'blad_zapisu');
-    assert.equal(events[0]?.stage, 'zapis');
     assert.ok(notifyText(h.f, WRITE_ERROR), 'uzytkownik dostaje konkretna przyczyne');
     await waitRt(() => notifyText(h.f, 'Pobrano: 0 z 1. Nieudane: 1.'), 'podsumowanie bledu');
     assert.ok(notifyText(h.f, 'Pobrano: 0 z 1. Nieudane: 1.'), 'blad nie jest pobraniem');
@@ -242,7 +216,6 @@ test('blad IndexedDB daje blad_zapisu, konkretny komunikat i zostawia rekord do 
       'zwolnienie pierwszej operacji',
     );
     const anchors = h.f.sent.filter((command) => command.startsWith('listy odebrane przed')).length;
-    clearArchiveDownloadDiagnostics();
     click(h, '.arkmail-arch-download');
     click(h, '.arkmail-arch-download');
     await waitRt(
@@ -277,14 +250,9 @@ test('reconnect podczas zapisu zachowuje potwierdzony rekord i nie odradza petli
     h.f.fireEvent('client.connect', undefined);
     gate.release();
     await finished.promise;
-    await waitRt(
-      () => readArchiveDownloadDiagnostics().length === 1,
-      'zamkniecie przerwanej operacji po zapisie',
-    );
+    await waitRt(() => notifyText(h.f, 'Przerwano pobieranie'), 'zamkniecie przerwanej operacji po zapisie');
 
     assert.deepEqual((await readBack())?.body, ['', BODY], 'potwierdzony zapis nie znika');
-    assert.equal(readArchiveDownloadDiagnostics()[0]?.result, 'anulowano');
-    assert.equal(readArchiveDownloadDiagnostics()[0]?.stage, 'zapis');
     assert.deepEqual(h.f.sent.slice(commandsBefore), [], 'stara petla nie wysyla nowych komend');
   } finally {
     gate.release();

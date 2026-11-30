@@ -1,6 +1,6 @@
 /**
- * Wyniki pobierania tresci per rekord i ich zanonimizowana diagnostyka.
- * Modul nie przenosi metadanych ani tresci listow do zdarzen technicznych.
+ * Wyniki pobierania tresci per rekord. Modul nie przenosi metadanych
+ * ani tresci listow poza wynik koncowy operacji.
  */
 
 export type ArchiveDownloadResultKind =
@@ -32,56 +32,3 @@ export type FetchBodyResult =
   | ArchiveDownloadOutcome<'pusta_tresc', 'odczyt'>
   | ArchiveDownloadOutcome<'blad_zapisu', 'zapis'>
   | ArchiveDownloadOutcome<'anulowano'>;
-
-export interface ArchiveDownloadDiagnostic {
-  operationId: number;
-  generation: number;
-  recordAlias: string;
-  result: ArchiveDownloadResultKind;
-  stage: ArchiveDownloadStage;
-  consecutiveErrors: number;
-}
-
-/** Jedyny dozwolony ksztalt zdarzenia: pseudonimy i wartosci techniczne. */
-export function makeArchiveDownloadDiagnostic(input: {
-  operationId: number;
-  generation: number;
-  recordAlias: string;
-  outcome: ArchiveDownloadOutcome;
-  consecutiveErrors: number;
-}): ArchiveDownloadDiagnostic {
-  return {
-    operationId: input.operationId,
-    generation: input.generation,
-    recordAlias: input.recordAlias,
-    result: input.outcome.kind,
-    stage: input.outcome.stage,
-    consecutiveErrors: input.consecutiveErrors,
-  };
-}
-
-const DIAGNOSTIC_LIMIT = 500;
-const diagnostics: ArchiveDownloadDiagnostic[] = [];
-
-/** Zachowuje wynik techniczny bez identyfikatora i danych samego listu. */
-export function recordArchiveDownloadDiagnostic(input: {
-  operationId: number;
-  generation: number;
-  recordAlias: string;
-  outcome: ArchiveDownloadOutcome;
-  consecutiveErrors: number;
-}): ArchiveDownloadDiagnostic {
-  const diagnostic = makeArchiveDownloadDiagnostic(input);
-  diagnostics.push(diagnostic);
-  if (diagnostics.length > DIAGNOSTIC_LIMIT) diagnostics.shift();
-  return diagnostic;
-}
-
-/** Migawka dla diagnostyki; pozniejsze zmiany rejestru jej nie zmieniaja. */
-export function readArchiveDownloadDiagnostics(): ArchiveDownloadDiagnostic[] {
-  return diagnostics.map((diagnostic) => ({ ...diagnostic }));
-}
-
-export function clearArchiveDownloadDiagnostics(): void {
-  diagnostics.length = 0;
-}

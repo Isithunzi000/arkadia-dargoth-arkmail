@@ -82,10 +82,24 @@ test('produkcyjny build wybiera biezacy stabilny ZIP i pomija stary oraz diagnos
   const current = `arkmail_${VERSION.replace(/[.-]/g, '_')}.zip`;
   fs.copyFileSync(path.join(REPO, 'releases', current), path.join(root, 'releases', current));
   makeFixtureZip(root, '0.0.1');
-  makeFixtureZip(root, `${VERSION}-debug.999`);
   execFileSync(process.execPath, ['scripts/build.js'], { cwd: root, stdio: 'pipe' });
   const index = JSON.parse(fs.readFileSync(path.join(root, 'dist/index.json'), 'utf8'));
   assert.deepEqual(index.plugins.map((plugin) => plugin.zip), [current]);
+});
+
+
+test('skrypt release odrzuca wersje prerelease', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arkmail-release-prerelease-'));
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.copyFileSync(
+    path.join(REPO, 'scripts/make_release_zip.py'),
+    path.join(root, 'scripts/make_release_zip.py'),
+  );
+  assert.throws(
+    () => execFileSync('python3', ['scripts/make_release_zip.py', 'build', 'arkmail', `${VERSION}-rc.1`], { cwd: root, stdio: 'pipe' }),
+    /BLAD: wersja ma byc zgodna z semver/,
+    'wersja prerelease nie moze trafic do releases/',
+  );
 });
 
 test('CI dziala dla main, a GitHub Pages publikuje wylacznie main', () => {

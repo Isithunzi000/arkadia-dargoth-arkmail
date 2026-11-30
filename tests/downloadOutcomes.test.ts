@@ -1,7 +1,8 @@
 /**
  * Sekcja 16, krok 1: jednoznaczny wynik kazdego rekordu pobierania.
- * Dane protokolowe sa w calosci syntetyczne. Diagnostyka moze zawierac
- * wylacznie pseudonim rekordu, etap, kategorie i liczniki techniczne.
+ * Dane protokolowe sa w calosci syntetyczne. Twarde dowody wyniku to
+ * podsumowanie powiadomienia, liczniki krokow Archiwum i tresc bazy;
+ * testy nie czytaja zadnych rejestrow diagnostycznych.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,23 +33,6 @@ async function summaryModule(): Promise<SummaryModule> {
   return (await import(path)) as SummaryModule;
 }
 
-interface DiagnosticModule {
-  makeArchiveDownloadDiagnostic(input: {
-    operationId: number;
-    generation: number;
-    recordAlias: string;
-    outcome: { kind: string; stage: string };
-    consecutiveErrors: number;
-  }): Record<string, unknown>;
-  readArchiveDownloadDiagnostics(): Array<Record<string, unknown>>;
-  clearArchiveDownloadDiagnostics(): void;
-}
-
-async function diagnosticModule(): Promise<DiagnosticModule> {
-  const path = '../src/arkmail/core/archiveDownload.js';
-  return (await import(path)) as DiagnosticModule;
-}
-
 const downloadBtn = (h: Harness): { textContent: string; dispatchEvent(e: unknown): void } => {
   const button = h.content.querySelector('.arkmail-arch-download') as unknown as {
     textContent: string;
@@ -62,8 +46,6 @@ const clickDownload = (h: Harness): void =>
   downloadBtn(h).dispatchEvent(new h.window.Event('click'));
 
 async function startDownload(h: Harness): Promise<void> {
-  const { clearArchiveDownloadDiagnostics } = await diagnosticModule();
-  clearArchiveDownloadDiagnostics();
   await loadTruncatedBox(h);
   click(h, '[data-tab="archiwum"]');
   clickDownload(h);
@@ -100,11 +82,6 @@ function replayLetter(h: Harness, numer: number, subject: string, body: string[]
   f.fire('> ', 'prompt');
 }
 
-async function diagnostics(): Promise<Array<Record<string, unknown>>> {
-  const { readArchiveDownloadDiagnostics } = await diagnosticModule();
-  return readArchiveDownloadDiagnostics();
-}
-
 function archiveStepText(h: Harness): string {
   const steps = Array.from(
     h.content.querySelectorAll('.arkmail-archive-step') as unknown as Iterable<{
@@ -123,45 +100,6 @@ test('pobieranie: podsumowanie rozdziela pobrane, nieudane, znikniete i pozostal
       level: 'warning',
     },
   );
-});
-
-test('pobieranie: kazdy koncowy stan zachowuje kategorie i etap bez danych listu', async () => {
-  const { makeArchiveDownloadDiagnostic } = await diagnosticModule();
-  const outcomes = [
-    { kind: 'pobrano', stage: 'zapis' },
-    { kind: 'nie_ma_w_skrzynce', stage: 'kotwiczenie' },
-    { kind: 'blad_kotwiczenia', stage: 'kotwiczenie' },
-    { kind: 'blad_odczytu', stage: 'odczyt' },
-    { kind: 'niejednoznaczna_odpowiedz', stage: 'odczyt' },
-    { kind: 'pusta_tresc', stage: 'odczyt' },
-    { kind: 'blad_zapisu', stage: 'zapis' },
-    { kind: 'anulowano', stage: 'odczyt' },
-  ];
-  for (const [index, outcome] of outcomes.entries()) {
-    const diagnostic = makeArchiveDownloadDiagnostic({
-      operationId: 7,
-      generation: 3,
-      recordAlias: `rekord-${index + 1}`,
-      outcome,
-      consecutiveErrors: index,
-    });
-    assert.deepEqual(diagnostic, {
-      operationId: 7,
-      generation: 3,
-      recordAlias: `rekord-${index + 1}`,
-      result: outcome.kind,
-      stage: outcome.stage,
-      consecutiveErrors: index,
-    });
-    assert.deepEqual(Object.keys(diagnostic).sort(), [
-      'consecutiveErrors',
-      'generation',
-      'operationId',
-      'recordAlias',
-      'result',
-      'stage',
-    ]);
-  }
 });
 
 test('pobieranie: body = [] jest pusta_tresc, nieudanym rekordem i nadal kandydatem', async () => {
@@ -187,17 +125,6 @@ test('pobieranie: body = [] jest pusta_tresc, nieudanym rekordem i nadal kandyda
     assert.ok(!notifyText(f, 'Pobrano tresci do archiwum (3 listy).'), 'pusta tresc nie jest sukcesem');
     await waitRt(() => archiveStepText(h).includes('Do pobrania: 1.'), 'rekord pozostal kandydatem');
     assert.ok(archiveStepText(h).includes('Liczba listow z trescia: 2.'), 'licznik pobranych wynika z Archiwum');
-
-    const events = await diagnostics();
-    assert.equal(events.length, 3, 'jeden wynik koncowy na rekord');
-    assert.deepEqual(events.map((event) => event.result), ['pusta_tresc', 'pobrano', 'pobrano']);
-    assert.equal(events[0]?.stage, 'odczyt');
-    assert.deepEqual(events.map((event) => event.recordAlias), ['rekord-1', 'rekord-2', 'rekord-3']);
-    assert.doesNotMatch(
-      JSON.stringify(events),
-      /najnowszy|srodkowy|najstarszy|Corge|Syntetyczna tresc/,
-      'diagnostyka nie zawiera tematow, osob ani tresci',
-    );
   } finally {
     await stopHarness();
   }
@@ -222,13 +149,6 @@ test('pobieranie: jeden blad przy pelnym pasku zostawia Do pobrania: 1 i ma diag
 
     await waitRt(() => notifyText(f, 'Pobrano: 2 z 3. Nieudane: 1.'), 'jeden nieudany przy pelnym zakresie');
     await waitRt(() => archiveStepText(h).includes('Do pobrania: 1.'), 'rzeczywisty stan Archiwum');
-    const events = await diagnostics();
-    assert.deepEqual(events.map((event) => event.result), [
-      'blad_kotwiczenia',
-      'pobrano',
-      'pobrano',
-    ]);
-    assert.deepEqual(events.map((event) => event.stage), ['kotwiczenie', 'zapis', 'zapis']);
   } finally {
     await stopHarness();
   }
@@ -246,10 +166,6 @@ test('pobieranie: anulowanie kotwiczenia nie jest normalnym zakonczeniem i rapor
     assert.ok(notifyText(f, 'Pobrano: 0 z 3. Pozostale: 3.'), 'podsumowanie zawiera pozostale rekordy');
     assert.ok(!notifyText(f, 'Pobrano tresci do archiwum'), 'anulowanie nie jest pelnym sukcesem');
     assert.ok(!f.sent.includes('przeczytaj list 1'), 'anulowana kotwica nie otwiera listu');
-    const events = await diagnostics();
-    assert.equal(events.length, 1, 'jeden anulowany rekord');
-    assert.equal(events[0]?.result, 'anulowano');
-    assert.equal(events[0]?.stage, 'kotwiczenie');
   } finally {
     await stopHarness();
   }

@@ -40,4 +40,4 @@ execSync(`python3 scripts/make_release_zip.py build arkmail ${version}`, {
   cwd: REPO,
   stdio: "inherit",
 });
-console.log(`release OK: releases/arkmail_${version.replace(/[.-]/g, "_")}.zip`);
+console.log(`release OK: releases/arkmail_${version.replace(/\./g, "_")}.zip`);

@@ -297,10 +297,7 @@ test('archiwum: niezgodny numer daje niejednoznaczna_odpowiedz i brak zapisu', a
     cancel.dispatchEvent(new h.window.Event('click'));
     await waitRt(() => notifyText(f, 'Przerwano pobieranie'), 'zatrzymanie pozostalych rekordow');
 
-    const diagnostics = await import('../src/arkmail/core/archiveDownload.js');
-    const events = diagnostics.readArchiveDownloadDiagnostics();
-    assert.equal(events[0]?.result, 'niejednoznaczna_odpowiedz');
-    assert.equal(events[0]?.stage, 'odczyt');
+    assert.ok(notifyText(f, 'Pobrano: 0 z 3. Nieudane: 1. Pozostale: 2.'), 'pierwszy rekord nie zostal pobrany');
     assert.ok(archiveStepText(h).includes('Liczba listow z trescia: 0.'), 'cudza tresc nie trafila do Archiwum');
     assert.ok(!f.sent.includes('przeczytaj list 2'), 'przerwanie blokuje kolejny odczyt');
   } finally {

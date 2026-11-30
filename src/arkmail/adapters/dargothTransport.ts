@@ -19,53 +19,6 @@ import type { ProtoLine, SessionScope, Transport } from '../core/session/transpo
 import { extractPagerPrompt } from '../core/protocol/parser.js';
 import { isPromptLine } from '../core/session/lines.js';
 import { notify } from './notify.js';
-import type {
-  DiagnosticCommand,
-  DiagnosticLineKind,
-  DiagnosticsLog,
-} from '../core/diagnostics.js';
-
-interface SafeCommand {
-  command: DiagnosticCommand;
-  number?: number;
-  box?: 'odebrane' | 'wyslane';
-}
-
-/** Zwraca wylacznie kategorie i numer; tekst komendy nie opuszcza transportu. */
-export function classifyDiagnosticCommand(line: string): SafeCommand {
-  const value = line.trim();
-  const list = value.match(/^listy\s+(odebrane|wyslane)(?:\s|$)/i);
-  if (list) return { command: 'list', box: list[1]!.toLowerCase() as 'odebrane' | 'wyslane' };
-  const read = value.match(/^przeczytaj\s+list\s+(\d+)\s*$/i);
-  if (read) return { command: 'read', number: Number(read[1]) };
-  if (value === '') return { command: 'advance' };
-  if (/^(?:q|x)$/i.test(value)) return { command: 'pager-close' };
-  if (/^d(?:\s|$)/i.test(value)) return { command: 'delete' };
-  if (/^u(?:\s|$)/i.test(value)) return { command: 'delete-withdraw' };
-  if (/^f(?:\s|$)/i.test(value)) return { command: 'forward' };
-  if (/^r(?:\s|$)/i.test(value)) return { command: 'reply' };
-  if (value === '~q') return { command: 'editor-close' };
-  if (value === '**') return { command: 'compose-finish' };
-  if (value === 'wyslij zwierze') return { command: 'send-animal' };
-  if (value === 'zapamietani') return { command: 'remembered' };
-  if (value === 'przedstawieni') return { command: 'introduced' };
-  if (value === 'aliasy pocztowe') return { command: 'aliases' };
-  if (isPagerCommand(value)) return { command: 'pager-command' };
-  return { command: 'other' };
-}
-
-function classifyDiagnosticLine(text: string, cls: string, echoed: boolean): DiagnosticLineKind {
-  if (echoed) return 'echo';
-  if (extractPagerPrompt(text)) return 'pager-prompt';
-  if (cls === 'prompt' || isPromptLine(text)) return 'prompt';
-  if (/^(?:Od|Do|DW|UDW|Temat|Data)\s*:/i.test(text.trim())) return 'letter-header';
-  if (/^Listy\s+(?:odebrane|wyslane)/i.test(text.trim())) return 'listing-header';
-  if (/^\s*\d+[.)]/.test(text)) return 'listing-entry';
-  if (/^Nie\s+(?:masz|znaleziono)/i.test(text.trim())) return 'empty-listing';
-  if (/^(?:Zly numer listu|Data zostala podana)/i.test(text.trim())) return 'mail-error';
-  if (/^(?:Adresat|Temat|DW):|Zaniechane|List wyslany/i.test(text.trim())) return 'editor';
-  return 'other';
-}
 
 export interface PagerModalHooks {
   /** Gracz przejmuje wlasny pager; sesja pluginu konczy sie bez q. */
@@ -145,10 +98,7 @@ export class DargothTransport implements Transport {
   private gagWhen: (() => boolean) | null = null;
   private playerMailMode = false;
 
-  constructor(
-    private readonly api: PluginApi,
-    private readonly diagnostics?: DiagnosticsLog,
-  ) {}
+  constructor(private readonly api: PluginApi) {}
 
   /**
    * Fala 16j: predykat gagowania linii pocztowych (cls 'mail'). Linie
@@ -209,25 +159,10 @@ export class DargothTransport implements Transport {
     echo: boolean | undefined,
     source: CommandSource = 'arkmail',
   ): Promise<void> {
-    const safe = classifyDiagnosticCommand(line);
-    this.diagnostics?.record({
-      category: 'transport',
-      action: 'send',
-      outcome: 'start',
-      source,
-      command: safe.command,
-      number: safe.number,
-      box: safe.box,
-      length: line.length,
-      generation: this.connectionGeneration,
-      queue: this.pendingEchoSends.length,
-    });
     if (!this.online) {
-      this.diagnostics?.record({ category: 'transport', action: 'send', outcome: 'error', reason: 'offline', source });
       return Promise.reject(new Error('transport offline'));
     }
     if (source === 'arkmail' && this.playerMailMode) {
-      this.diagnostics?.record({ category: 'transport', action: 'send', outcome: 'reject', reason: 'player-mode', source });
       return Promise.reject(new Error('operacja anulowana'));
     }
     const generation = this.connectionGeneration;
@@ -272,27 +207,8 @@ export class DargothTransport implements Transport {
           this.sendingOwn = false;
         }
         await pending;
-        this.diagnostics?.record({
-          category: 'transport',
-          action: 'send',
-          outcome: 'ok',
-          source,
-          command: safe.command,
-          number: safe.number,
-          box: safe.box,
-          generation,
-        });
       } catch (err: unknown) {
         if (echoEntry) this.removePendingEcho(echoEntry);
-        this.diagnostics?.record({
-          category: 'transport',
-          action: 'send',
-          outcome: 'error',
-          reason: generation !== this.connectionGeneration || !this.online ? 'offline' : 'transport',
-          source,
-          command: safe.command,
-          generation,
-        });
         throw err;
       }
     });
@@ -322,15 +238,7 @@ export class DargothTransport implements Transport {
   openSession(): SessionScope {
     if (this.playerMailMode) throw new Error('operacja anulowana');
     this.armTrigger();
-    const session = this.sessions.openSession();
-    this.diagnostics?.record({
-      category: 'session',
-      action: 'session-open',
-      outcome: 'ok',
-      session: session.id,
-      generation: session.generation,
-    });
-    return session;
+    return this.sessions.openSession();
   }
 
   subscribe(cb: (line: ProtoLine) => void): () => void {
@@ -511,18 +419,6 @@ export class DargothTransport implements Transport {
     // wtedy wlasciwy stan obsluguje hook modalny.
     this.inputHookId = this.api.commandHooks.register((command: string) => {
       if (!this.online || this.sendingOwn || this.modalActive) return undefined;
-      const safe = classifyDiagnosticCommand(command);
-      this.diagnostics?.record({
-        category: 'transport',
-        action: 'input',
-        outcome: 'pass',
-        source: 'user',
-        command: safe.command,
-        number: safe.number,
-        box: safe.box,
-        length: command.length,
-        modal: false,
-      });
       const proto: ProtoLine = { text: command, cls: 'command' };
       for (const cb of [...this.subscribers]) cb(proto);
       return undefined;
@@ -582,9 +478,6 @@ export class DargothTransport implements Transport {
             }
           }
         }
-        const observedSession = this.sessions.activeId;
-        const observedGeneration = this.sessions.currentGeneration;
-        const observedModal = this.modalActive;
         // Najpierw wlasciciel sesji. Globalny subskrybent moze ja zamknac
         // i otworzyc kolejna, ale nie moze przejac biezacej linii.
         this.sessions.dispatch(proto);
@@ -593,21 +486,6 @@ export class DargothTransport implements Transport {
         }
         for (const cb of [...this.subscribers]) cb(proto);
         const gagged = type === 'mail' && this.gagWhen?.() === true;
-        this.diagnostics?.record({
-          category: 'transport',
-          action: 'line',
-          outcome: gagged ? 'skip' : 'pass',
-          session: observedSession,
-          generation: observedGeneration,
-          lineClass: type === 'mail' || type === 'prompt' || type === 'command' ? type : 'other',
-          lineKind: classifyDiagnosticLine(proto.text, proto.cls, echoedMatched),
-          length: proto.text.length,
-          own: proto.own === true,
-          echoed: echoedMatched,
-          locked: observedSession !== undefined,
-          modal: observedModal,
-          gagged,
-        });
         // Fala 16j: subskrybenci (parser) dostaja linie ZAWSZE; zwrot
         // null tlumi tylko wyswietlanie w glownym oknie gry, i to
         // wylacznie podczas operacji pluginowej (blokada sesji).

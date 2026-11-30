@@ -71,7 +71,6 @@ import {
   type ArchiveLetter,
 } from "./core/archive";
 import {
-  recordArchiveDownloadDiagnostic,
   type ArchiveDownloadStage,
   type FetchBodyResult,
 } from "./core/archiveDownload";
@@ -114,9 +113,6 @@ import { installThemeColors } from "./ui/themeColors";
 import { createAnimalHeader, type AnimalHeaderControl } from "./ui/animalHeader";
 import { applyConfirmedDeletions, matchSelectionOnFreshListing } from "./core/bulkDelete";
 import { formatListCount } from "./ui/deletion";
-import { DiagnosticsLog } from "./core/diagnostics";
-import { createDiagnosticsControl, type DiagnosticsControl } from "./ui/diagnostics";
-import { instrumentDiagnosticHandlers } from "./ui/handlerDiagnostics";
 
 const POPUP_ID = "arkmail";
 const FOOTER_BUTTON_ID = "arkmail";
@@ -298,8 +294,6 @@ let unmount: (() => void) | null = null;
 let unsubBadge: (() => void) | null = null;
 let unsubAnimalHeader: (() => void) | null = null;
 let animalHeader: AnimalHeaderControl | null = null;
-let diagnostics: DiagnosticsLog | null = null;
-let diagnosticsControl: DiagnosticsControl | null = null;
 let wideObserver: ResizeObserver | null = null;
 let scaleProbe: HTMLElement | null = null;
 let themeColorCleanup: (() => void) | null = null;
@@ -344,7 +338,7 @@ function createContent(): HTMLDivElement {
   scaleProbe?.remove();
   scaleProbe = null;
   if (store && handlersRef) {
-    unmount = mountMailUi(root, store, handlersRef, diagnostics ?? undefined);
+    unmount = mountMailUi(root, store, handlersRef);
     const themedRoot = root.querySelector<HTMLElement>(".arkmail-root");
     if (themedRoot) themeColorCleanup = installThemeColors(themedRoot);
     // Szerokosc popupu -> uklad (Fala 10): >= WIDE_MIN_WIDTH dwa panele,
@@ -402,14 +396,11 @@ export async function init(api: PluginApi) {
   popupContentStore = null;
   popupContentHandlers = null;
   cleanupLegacyStorage();
-  diagnostics = new DiagnosticsLog();
-  diagnostics.record({ category: "lifecycle", action: "init", outcome: "start" });
   animalHeader = createAnimalHeader(() => handlersRef?.onSendAnimal?.());
-  diagnosticsControl = createDiagnosticsControl(document, diagnostics);
   const headerActions = document.createElement("div");
   headerActions.style.display = "flex";
   headerActions.style.gap = "4px";
-  headerActions.append(diagnosticsControl.element, animalHeader.element);
+  headerActions.append(animalHeader.element);
 
   popup = await api.ui.registerPersistentPopup({
     id: POPUP_ID,
@@ -473,9 +464,7 @@ export async function init(api: PluginApi) {
   };
 
   const activateCharacter = async (character: string): Promise<boolean> => {
-    diagnostics?.record({ category: "lifecycle", action: "activate", outcome: "start" });
     const storage = await openCharStorage(character, () => notify(api, STORAGE_WRITE_ERROR, { level: "error" }));
-    diagnostics?.record({ category: "storage", action: "storage-open", outcome: "ok" });
     if (
       lifecycleDestroyed ||
       character.trim().toLowerCase() !== requestedName?.trim().toLowerCase()
@@ -484,7 +473,7 @@ export async function init(api: PluginApi) {
       return false;
     }
     storageRef = storage;
-    transport = new DargothTransport(api, diagnostics ?? undefined);
+    transport = new DargothTransport(api);
     const lock = new SessionLock();
     const tasks = new Set<Promise<unknown>>();
     const trackTask = <T,>(task: Promise<T>): Promise<T> => {
@@ -551,7 +540,6 @@ export async function init(api: PluginApi) {
   const compatibleAdvanceListeners = new Set<() => void>();
   const sessionOpts = {
     ...SESSION_OPTS,
-    diagnostics: diagnostics ?? undefined,
     onCancel: (cb: () => void): (() => void) => {
       cancelListeners.add(cb);
       return () => cancelListeners.delete(cb);
@@ -578,9 +566,6 @@ export async function init(api: PluginApi) {
     (l) => l.missingOnServer !== true,
   );
   storage.setLetters(archive);
-  diagnostics?.record({
-    category: "archive", action: "load", outcome: "ok", count: archive.length,
-  });
   const composePrefs = storage.getJSON<{ template?: LetterTemplate; width?: number }>(COMPOSE_KEY);
   store = new MailUiStore({
     characterName: character,
@@ -629,9 +614,6 @@ export async function init(api: PluginApi) {
       ui.state.characterName,
     );
     ui.setContacts(contacts);
-    diagnostics?.record({
-      category: "contacts", action: "update", outcome: "ok", count: contacts.length,
-    });
   };
 
   // Start i restart: archiwum jest juz wczytane, a kontakty musza byc
@@ -658,10 +640,6 @@ export async function init(api: PluginApi) {
       const people = unionPeople(ui.state.people, names);
       savePeople(storage, people);
       ui.setPeople(people);
-      diagnostics?.record({
-        category: "contacts", action: "people", outcome: "ok",
-        before, after: people.length, added: people.length - before, count: names.length,
-      });
       notify(api, `Liczba pobranych osob: ${names.length}. Liczba nowych osob w ksiazce: ${people.length - before}.`, { level: "success" });
     })
       .catch((err: unknown) => {
@@ -703,10 +681,6 @@ export async function init(api: PluginApi) {
       savePeople(storage, people);
       ui.setPeople(people);
       rebuildContacts();
-      diagnostics?.record({
-        category: "contacts", action: "aliases", outcome: "ok",
-        count: aliases.length, before, after: people.length, added: people.length - before,
-      });
       notify(api, `Zaimportowano aliasy. Liczba aliasow: ${aliases.length}. Liczba osob dopisanych do ksiazki: ${people.length - before}.`, { level: "success" });
       if (newConflicts.length > 0) {
         notify(api, `Nowe konflikty grup z aliasami: ${newConflicts.map((group) => group.name).join(", ")}.`, { level: "warning" });
@@ -826,11 +800,6 @@ export async function init(api: PluginApi) {
           // zyja pod swoimi scanKey); przyciecie zakresowe nowszych
           // niz granica dnia (Fala 30b).
           const merged = mergeListingPage(ui.state.archive, box, listingRecords);
-          diagnostics?.record({
-            category: "archive", action: "merge", outcome: "ok", box,
-            before: ui.state.archive.length, after: merged.letters.length,
-            added: merged.added,
-          });
           ui.setArchive(merged.letters);
           resolvedIds = merged.resolvedIds;
           if (boundaryDay !== undefined) {
@@ -994,7 +963,6 @@ export async function init(api: PluginApi) {
   let lastUpstreamClosed = false;
   let emptyReplayHandled = false;
   const onClientConnect = (): void => {
-    diagnostics?.record({ category: "transport", action: "connect", outcome: "ok" });
     lastUpstreamClosed = false;
     emptyReplayHandled = false;
     // Stan GMCP resetuje disconnect/zmiana postaci. Sam connect moze
@@ -1002,9 +970,7 @@ export async function init(api: PluginApi) {
     cancelConnectionOperations(false);
   };
   const armGameTransport = (): void => {
-    const changed = !transport!.isOnline();
     transport!.setOnline(true);
-    if (changed) diagnostics?.record({ category: "transport", action: "online", outcome: "ok" });
   };
   const onGamePresence = (): void => {
     if (lastUpstreamClosed || replayReviewRequired) return;
@@ -1027,14 +993,6 @@ export async function init(api: PluginApi) {
       upstreamClosed?: unknown;
       replayedBytes?: unknown;
     } | null | undefined;
-    diagnostics?.record({
-      category: "transport", action: "state", outcome: "ok",
-      resumed: s?.resumed === true,
-      upstreamClosed: s?.upstreamClosed === true,
-      length: typeof s?.replayedBytes === "number" && Number.isSafeInteger(s.replayedBytes)
-        ? s.replayedBytes
-        : undefined,
-    });
     // Fala 27 (blad B): proxy Go wysyla upstreamClosed WYLACZNIE gdy
     // true (json:"upstreamClosed,omitempty", proxy/session.go) - sesja
     // zywa ma klucz POMINIETY, wiec === false nigdy nie przechodzilo
@@ -1077,10 +1035,6 @@ export async function init(api: PluginApi) {
     }
   };
   const onClientDisconnect = (): void => {
-    diagnostics?.record({
-      category: "transport", action: "disconnect", outcome: "ok",
-      locked: manualOperations > 0 || playerMailMode || animalSendPending || animalFlight,
-    });
     const interruptedManual =
       manualOperations > 0 || playerMailMode || animalSendPending || animalFlight;
     replayReviewRequired = false;
@@ -1285,7 +1239,6 @@ export async function init(api: PluginApi) {
       return;
     }
     const cur = { unread: s.unread, unreceived: s.unreceived, unsent: s.unsent };
-    diagnostics?.record({ category: "gmcp", action: "state", outcome: "ok", ...cur });
     const prev = lastMailState;
     if (
       prev &&
@@ -1314,9 +1267,6 @@ export async function init(api: PluginApi) {
 
   const persistArchive = (): void => {
     storage.setLetters(ui.state.archive);
-    diagnostics?.record({
-      category: "archive", action: "save", outcome: "ok", count: ui.state.archive.length,
-    });
   };
 
   const persistArchiveConfirmed = async (letters: readonly ArchiveLetter[]): Promise<void> => {
@@ -1365,10 +1315,6 @@ export async function init(api: PluginApi) {
   const bumpCtx = (box: MailBox, search?: ListingSearchCtx): void => {
     listingCtxSeq += 1;
     listingCtx = { box, stamp: listingCtxSeq, ...(search ? { search } : {}) };
-    diagnostics?.record({
-      category: "index", action: "update", outcome: "ok",
-      box, context: listingCtxSeq, filtered: search !== undefined,
-    });
   };
 
   /**
@@ -1389,11 +1335,6 @@ export async function init(api: PluginApi) {
       const id = ids?.[i];
       if (id !== undefined) entries[i]!.archiveId = id;
     }
-    diagnostics?.record({
-      category: "index", action: "update", outcome: "ok",
-      box, context: listingCtxSeq, count: entries.length,
-      filtered: search !== undefined,
-    });
   };
 
   /**
@@ -1441,26 +1382,15 @@ export async function init(api: PluginApi) {
    * tlumaczenia. Null = nie znaleziono (zadna komenda nie wylatuje na slepo).
    */
   const resolveEntry = async (box: MailBox, entry: MailboxEntry): Promise<MailboxEntry | null> => {
-    const operation = diagnostics?.nextOperation("filter", "resolve", {
-      box, number: entry.number, context: entry.ctx?.stamp, filtered: entry.ctx?.search !== undefined,
-    });
     if (
       entry.ctx !== undefined &&
       listingCtx !== null &&
       entry.ctx.stamp === listingCtx.stamp &&
       entry.ctx.box === listingCtx.box
     ) {
-      diagnostics?.record({
-        category: "filter", action: "result", outcome: "ok", operation,
-        box, number: entry.number, before: entry.number, after: entry.number, context: entry.ctx.stamp,
-      });
       return entry;
     }
     if (!entry.date) {
-      diagnostics?.record({
-        category: "filter", action: "result", outcome: "error", reason: "missing",
-        operation, box, number: entry.number,
-      });
       notify(api, "Nie mozna odnalezc tego listu - odswiez skrzynke.", { level: "warning" });
       return null;
     }
@@ -1477,7 +1407,7 @@ export async function init(api: PluginApi) {
         initialCommand: olderListingCommand(box, nextDay(entry.date)),
         cancelled: () => flag.cancelled || generation !== connectionGeneration,
         fetchPage: (command) => mailbox.fetch(box, command),
-        wait: (ms) => sleepOrCancel(ms, flag, "skan"),
+        wait: (ms) => sleepOrCancel(ms, flag),
         onBaseRefresh: () => bumpCtx(box),
         onEmpty: () => bumpCtx(box),
         onGap: (day) => recordArchiveGap(box, day),
@@ -1491,11 +1421,6 @@ export async function init(api: PluginApi) {
           // wpisy dostaja archiveId rozwiazanych rekordow.
           const records = recordsOfListing(box, res.entries);
           const merged = mergeListingPage(ui.state.archive, box, records);
-          diagnostics?.record({
-            category: "archive", action: "merge", outcome: "ok", box,
-            before: ui.state.archive.length, after: merged.letters.length,
-            added: merged.added,
-          });
           ui.setArchive(merged.letters);
           persistArchive();
           stampEntries(box, res.entries, merged.resolvedIds);
@@ -1531,12 +1456,6 @@ export async function init(api: PluginApi) {
     } finally {
       offCancel();
       const resolved = fresh as MailboxEntry | null;
-      diagnostics?.record({
-        category: "filter", action: "result", outcome: resolved ? "ok" : "error",
-        reason: resolved ? undefined : ambiguousIdentity ? "ambiguous" : "missing",
-        operation, box, before: entry.number, after: resolved?.number,
-        context: resolved?.ctx?.stamp, count: resolved ? 1 : 0,
-      });
     }
     notify(api, "Nie mozna odnalezc tego listu - odswiez skrzynke.", { level: "warning" });
     return null;
@@ -1560,18 +1479,13 @@ export async function init(api: PluginApi) {
           singlePage: true,
           cancelled: () => flag.cancelled || generation !== connectionGeneration,
           fetchPage: (command) => mailbox.fetch(box, command),
-          wait: (ms) => sleepOrCancel(ms, flag, "skan"),
+          wait: (ms) => sleepOrCancel(ms, flag),
           onBaseRefresh: () => bumpCtx(box),
           onGap: (day) => recordArchiveGap(box, day),
           onEmpty: () => bumpCtx(box),
           onPage: (res) => {
             const records = recordsOfListing(box, res.entries);
             const merged = mergeListingPage(ui.state.archive, box, records);
-            diagnostics?.record({
-              category: "archive", action: "merge", outcome: "ok", box,
-              before: ui.state.archive.length, after: merged.letters.length,
-              added: merged.added,
-            });
             ui.setArchive(merged.letters);
             persistArchive();
             stampEntries(box, res.entries, merged.resolvedIds);
@@ -1627,8 +1541,7 @@ export async function init(api: PluginApi) {
   const sleepOrCancel = async (
     ms: number,
     flag: { cancelled: boolean },
-    stage: string,
-  ): Promise<void> => waitOrCancel(ms, flag, stage, sessionOpts.onCancel);
+  ): Promise<void> => waitOrCancel(ms, flag, sessionOpts.onCancel);
 
   /** Wczytuje starsze strony bez sztywnego limitu ich liczby. */
   const loadAll = (box: MailBox): void => {
@@ -1651,18 +1564,13 @@ export async function init(api: PluginApi) {
             initialCommand: olderListingCommand(box, nextDay(oldest.date)),
             cancelled: () => flag.cancelled || generation !== connectionGeneration,
             fetchPage: (command) => mailbox.fetch(box, command),
-            wait: (ms) => sleepOrCancel(ms, flag, "skan"),
+            wait: (ms) => sleepOrCancel(ms, flag),
             onBaseRefresh: () => bumpCtx(box),
             onGap: (day) => recordArchiveGap(box, day),
             onEmpty: () => bumpCtx(box),
             onPage: (res, pages) => {
               const records = recordsOfListing(box, res.entries);
               const merged = mergeListingPage(ui.state.archive, box, records);
-              diagnostics?.record({
-                category: "archive", action: "merge", outcome: "ok", box,
-                before: ui.state.archive.length, after: merged.letters.length,
-                added: merged.added,
-              });
               ui.setArchive(merged.letters);
               persistArchive();
               stampEntries(box, res.entries, merged.resolvedIds);
@@ -1758,11 +1666,6 @@ export async function init(api: PluginApi) {
             const mergeIndexPage = (res: Extract<MailboxResult, { kind: "lista" }>) => {
               const records = recordsOfListing(box, res.entries);
               const merged = mergeListingPage(ui.state.archive, box, records);
-              diagnostics?.record({
-                category: "archive", action: "merge", outcome: "ok", box,
-                before: ui.state.archive.length, after: merged.letters.length,
-                added: merged.added,
-              });
               ui.setArchive(merged.letters);
               persistArchive();
               for (const id of merged.freshIds) collectedFreshIds.add(id);
@@ -1789,7 +1692,7 @@ export async function init(api: PluginApi) {
               box,
               cancelled: () => flag.cancelled || generation !== connectionGeneration,
               fetchPage: (command) => mailbox.fetch(box, command),
-              wait: (ms) => sleepOrCancel(ms, flag, "skan"),
+              wait: (ms) => sleepOrCancel(ms, flag),
               onGap: (day) => recordArchiveGap(box, day),
               onBaseRefresh: (res) => {
                 if (res.kind === "lista") {
@@ -1975,24 +1878,11 @@ export async function init(api: PluginApi) {
         const res = await pager.readLetter(fresh.number);
         if (generation !== connectionGeneration) throw new Error("operacja anulowana");
         ui.openLetter(box, res.letter, fresh);
-        diagnostics?.record({
-          category: "view", action: "render", outcome: "ok", box,
-          number: res.letter.number, requested: entry.number, received: fresh.number,
-          hasFrom: res.letter.from.length > 0, hasTo: res.letter.to.length > 0,
-          hasCc: res.letter.cc !== null && res.letter.cc.length > 0,
-          hasSubject: res.letter.subject.length > 0, hasBody: res.letter.body.length > 0,
-          hasDate: res.letter.date !== null, bodyLines: res.letter.body.length,
-        });
         // Cache (Fala 8f): tresc listu do archiwum. Swiezy wpis
         // daje zgodnosc id (flaga forwarded) z rekordem z listingu.
         const merged = upsertLetters(ui.state.archive, [
           fromOpenedLetter(box, res.letter, fresh),
         ]);
-        diagnostics?.record({
-          category: "archive", action: "merge", outcome: "ok", box,
-          before: ui.state.archive.length, after: merged.letters.length,
-          added: merged.added, updated: merged.updated,
-        });
         ui.setArchive(merged.letters);
         persistArchive();
         // Fala 11f: po odczycie swiezy listing skrzynki - znacznik
@@ -2122,11 +2012,6 @@ export async function init(api: PluginApi) {
           const merged = upsertLetters(previousArchive, [
             fromOpenedLetter(box, res.letter, fresh),
           ]);
-          diagnostics?.record({
-            category: "archive", action: "merge", outcome: "ok", box,
-            before: ui.state.archive.length, after: merged.letters.length,
-            added: merged.added,
-          });
           ui.setArchive(merged.letters);
           try {
             await persistArchiveConfirmed(merged.letters);
@@ -2178,7 +2063,6 @@ export async function init(api: PluginApi) {
 
   /** Flaga biezacej petli pobierania tresci (jedna na raz; null = brak). */
   let archiveDownloadFlag: { cancelled: boolean } | null = null;
-  let archiveDownloadOperationCounter = 0;
   const onVisibilityChange = (): void => {
     const eta = archiveDownloadEta;
     const progress = ui.state.archiveDownload;
@@ -2249,7 +2133,6 @@ export async function init(api: PluginApi) {
     ui.setArchiveDownload({ done: 0, total, etaMs: null });
     ui.setBusy(`Pobieram tresci do archiwum (0/${total})...`);
     const generation = connectionGeneration;
-    const operationId = ++archiveDownloadOperationCounter;
     void runExclusive(async () => {
         let done = 0;
         let failed = 0;
@@ -2323,13 +2206,6 @@ export async function init(api: PluginApi) {
               consecutiveErrors += 1;
               if (consecutiveErrors >= DOWNLOAD_BREAKER_LIMIT) breakerTripped = true;
             }
-            recordArchiveDownloadDiagnostic({
-              operationId,
-              generation,
-              recordAlias: `rekord-${candidateIndex + 1}`,
-              outcome: result,
-              consecutiveErrors,
-            });
             if (result.kind === "nie_ma_w_skrzynce") {
               // Brak na serwerze usuwa wylacznie wskazany rekord.
               ui.setArchive(ui.state.archive.filter((l) => l.id !== record.id));
@@ -2342,7 +2218,7 @@ export async function init(api: PluginApi) {
             if (breakerTripped) break;
             if (flag.cancelled) break;
             if (playerEntry) break;
-            await sleepOrCancel(LOAD_ALL_PACE_MS, flag, "pobieranie");
+            await sleepOrCancel(LOAD_ALL_PACE_MS, flag);
           }
           const remaining = Math.max(0, total - done - failed - missing);
           const summary = buildDownloadSummary({ done, total, failed, missing, remaining });
@@ -2630,27 +2506,14 @@ export async function init(api: PluginApi) {
         autoRefreshOperations > 0 && !replayReviewRequired && !playerMailMode
       ) {
         pendingOpen = { box, entry, generation: connectionGeneration };
-        diagnostics?.record({
-          category: "view", action: "open", outcome: "skip", reason: "deferred",
-          box, number: entry.number, context: entry.ctx?.stamp,
-        });
         return;
       }
       // Fala 12a: sesje modalne NIE kolejkuja klikow - w trakcie wiszacej
       // operacji kolejna komenda odczytu wpadalaby w sierocy pager
       // ("Nie ma takiej komendy", log 2026-10-18). Komunikat zamiast kolejki.
       if (manualOperationBlocked()) {
-        diagnostics?.record({
-          category: "view", action: "open", outcome: "skip",
-          reason: playerMailMode ? "player-mode" : replayReviewRequired ? "replay-review" : "busy",
-          box, number: entry.number, context: entry.ctx?.stamp,
-        });
         return;
       }
-      diagnostics?.record({
-        category: "view", action: "open", outcome: "start",
-        box, number: entry.number, context: entry.ctx?.stamp,
-      });
       startOpen(box, entry);
     },
     onOpenArchiveLetter: (letter) => {
@@ -2659,14 +2522,6 @@ export async function init(api: PluginApi) {
       if (letter.body.length > 0) {
         const content = archiveLetterContent(letter);
         ui.openLetter(letter.box, content, undefined, letter.id);
-        diagnostics?.record({
-          category: "view", action: "render", outcome: "ok", source: "archive",
-          box: letter.box, number: content.number,
-          hasFrom: content.from.length > 0, hasTo: content.to.length > 0,
-          hasCc: content.cc !== null && content.cc.length > 0,
-          hasSubject: content.subject.length > 0, hasBody: content.body.length > 0,
-          hasDate: content.date !== null, bodyLines: content.body.length,
-        });
         return;
       }
       // Bez tresci: pseudo-wpis (ctx undefined -> zawsze re-kotwica po
@@ -3094,11 +2949,6 @@ export async function init(api: PluginApi) {
             // Cache (jak przy kazdym listingu): wyniki tez do archiwum,
             // wpisy dostaja archiveId rozwiazanych rekordow.
             const merged = mergeListingPage(ui.state.archive, box, searchRecords);
-            diagnostics?.record({
-              category: "archive", action: "merge", outcome: "ok", box,
-              before: ui.state.archive.length, after: merged.letters.length,
-              added: merged.added,
-            });
             ui.setArchive(merged.letters);
             stampEntries(box, res.entries, merged.resolvedIds, search);
             finalizeArchiveChange();
@@ -3236,7 +3086,6 @@ export async function init(api: PluginApi) {
         });
     },
   };
-  if (diagnostics) instrumentDiagnosticHandlers(handlersRef, diagnostics);
 
   // Obsluga ech i promptow poczty gracza. Podejrzenie wlasnej sieroty
   // jest konsumowane wylacznie przez lokalna sesje Mailbox/Pager, ktora
@@ -3353,7 +3202,6 @@ export async function init(api: PluginApi) {
 
     refreshPopup();
     deactivateActiveCharacter = async (): Promise<void> => {
-      diagnostics?.record({ category: "lifecycle", action: "deactivate", outcome: "start" });
       cancelConnectionOperations();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       api.events.off("client.connect", onClientConnect);
@@ -3404,10 +3252,7 @@ export async function init(api: PluginApi) {
       }
       if (storageRef === storage) storageRef = null;
       await storage.close();
-      diagnostics?.record({ category: "storage", action: "storage-close", outcome: "ok" });
-      diagnostics?.record({ category: "lifecycle", action: "deactivate", outcome: "finish" });
     };
-    diagnostics?.record({ category: "lifecycle", action: "activate", outcome: "ok" });
     return true;
   };
 
@@ -3439,7 +3284,6 @@ export async function init(api: PluginApi) {
 
 export async function destroy() {
   lifecycleDestroyed = true;
-  diagnostics?.record({ category: "lifecycle", action: "destroy", outcome: "start" });
   if (unsubscribeCharacter) {
     unsubscribeCharacter();
     unsubscribeCharacter = null;
@@ -3513,10 +3357,6 @@ export async function destroy() {
   popupContentStore = null;
   popupContentHandlers = null;
   animalHeader = null;
-  diagnosticsControl?.dispose();
-  diagnosticsControl = null;
-  diagnostics?.destroy();
-  diagnostics = null;
   if (storageRef) {
     const storage = storageRef;
     storageRef = null;

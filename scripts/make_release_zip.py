@@ -56,7 +56,7 @@ def main():
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
     src_root, pkg, version = sys.argv[1], sys.argv[2], sys.argv[3]
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", version):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit("BLAD: wersja ma byc zgodna z semver, dostalem: " + version)
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     safe_version = re.sub(r"[.-]", "_", version)

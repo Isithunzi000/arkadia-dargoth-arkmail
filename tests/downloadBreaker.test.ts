@@ -24,10 +24,6 @@ import assert from 'node:assert/strict';
 
 import { IndexedDbStorageDriver } from '../src/arkmail/adapters/storageDriver';
 import {
-  clearArchiveDownloadDiagnostics,
-  readArchiveDownloadDiagnostics,
-} from '../src/arkmail/core/archiveDownload';
-import {
   startHarness,
   stopHarness,
   loadTruncatedBox,
@@ -227,7 +223,6 @@ test('breaker: lokalne bledy IndexedDB nie sa awaria serwera i nie przerywaja pe
     const autoToggle = h.content.querySelector('.arkmail-auto-refresh-toggle') as { click(): void } | null;
     assert.ok(autoToggle, 'przelacznik automatycznego odswiezania istnieje');
     autoToggle.click();
-    clearArchiveDownloadDiagnostics();
     await startDownload(h);
     IndexedDbStorageDriver.prototype.putLetters = async () => {
       throw new Error('Syntetyczny blad transakcji.');
@@ -237,15 +232,6 @@ test('breaker: lokalne bledy IndexedDB nie sa awaria serwera i nie przerywaja pe
     await answerOkTruncated(h, 2);
     await answerOkTruncated(h, 3);
 
-    await waitRt(
-      () => readArchiveDownloadDiagnostics().length === 3,
-      'trzy wyniki diagnostyczne',
-    );
-    assert.deepEqual(
-      readArchiveDownloadDiagnostics().map((event) => event.result),
-      ['blad_zapisu', 'blad_zapisu', 'blad_zapisu'],
-      'kazdy rekord konczy sie wylacznie bledem lokalnego zapisu',
-    );
     await waitRt(
       () => notifyText(h.f, 'Pobrano: 0 z 3. Nieudane: 3.') || notifyText(h.f, BREAKER_MSG),
       'podsumowanie trzech lokalnych bledow zapisu',

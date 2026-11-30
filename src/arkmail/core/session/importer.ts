@@ -16,14 +16,12 @@ import type { MailAliasDef } from '../protocol/types.js';
 import { AmbiguousResponseError } from './errors.js';
 import { isEchoLine, isPromptLine } from './lines.js';
 import type { ProtoLine, Transport } from './transport.js';
-import type { DiagnosticCommand, DiagnosticsLog } from '../diagnostics.js';
 
 export interface ImportSessionOptions {
   timeoutMs: number;
   /** Zachowane dla zgodnosci wywolan; cisza nie rozstrzyga importu. */
   idleMs?: number;
   onCancel?: (cb: () => void) => () => void;
-  diagnostics?: DiagnosticsLog;
 }
 
 export type PeopleImportKind = 'zapamietani' | 'przedstawieni';
@@ -40,14 +38,6 @@ export class ImportSession {
   ) {}
 
   private collect(command: string): Promise<string[]> {
-    const diagnosticCommand: DiagnosticCommand = command === 'zapamietani'
-      ? 'remembered'
-      : command === 'przedstawieni'
-        ? 'introduced'
-        : 'aliases';
-    const operation = this.opts.diagnostics?.nextOperation('import', 'run', {
-      command: diagnosticCommand,
-    });
     return new Promise<string[]>((resolve, reject) => {
       const session = this.transport.openSession();
       const lines: string[] = [];
@@ -61,28 +51,16 @@ export class ImportSession {
         unsubscribe();
         cancelUnsub?.();
         session.close();
-        this.opts.diagnostics?.record({
-          category: 'session', action: 'session-close', outcome: 'finish',
-          session: session.id, generation: session.generation, operation,
-        });
       };
       const finish = (): void => {
         if (done) return;
         done = true;
-        this.opts.diagnostics?.record({
-          category: 'import', action: 'result', outcome: 'ok', operation,
-          session: session.id, command: diagnosticCommand, count: lines.length,
-        });
         cleanup();
         resolve(lines);
       };
       const fail = (err: Error): void => {
         if (done) return;
         done = true;
-        this.opts.diagnostics?.record({
-          category: 'import', action: 'result', outcome: 'error', reason: 'transport',
-          operation, session: session.id, command: diagnosticCommand, count: lines.length,
-        });
         cleanup();
         reject(err);
       };

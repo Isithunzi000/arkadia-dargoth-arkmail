@@ -23,10 +23,6 @@ import {
 } from './harness';
 import { mountMailUi, type MailUiHandlers } from '../src/arkmail/ui/render';
 import { MailUiStore } from '../src/arkmail/ui/store';
-import {
-  clearWaitDiagnostics,
-  readWaitDiagnostics,
-} from '../src/arkmail/core/timing';
 
 const HANDLERS = {
   onOpenLetter: () => {},
@@ -323,7 +319,6 @@ test('pobieranie: opozniona pauza wysyla jedna kolejna komende bez nadrabiania',
   const realClearTimeout = globalThis.clearTimeout;
   const timers: Array<{ callback: () => void; ms: number; cancelled: boolean }> = [];
   try {
-    clearWaitDiagnostics();
     await loadBox4(h);
     click(h, '[data-tab="archiwum"]');
     click(h, '.arkmail-arch-download');
@@ -359,14 +354,9 @@ test('pobieranie: opozniona pauza wysyla jedna kolejna komende bez nadrabiania',
       ['listy odebrane przed 24 VIII 1999'],
       'opoznienie nie powoduje dodatkowych komend nadrabiajacych ani podtrzymujacych aktywnosc',
     );
-    const diagnostic = readWaitDiagnostics().find((item) => item.stage === 'pobieranie');
-    assert.equal(diagnostic?.plannedMs, 400);
-    assert.ok((diagnostic?.actualMs ?? -1) >= 20, 'diagnostyka zawiera rzeczywiste opoznienie');
-    assert.equal(diagnostic?.outcome, 'wykonano');
   } finally {
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
-    clearWaitDiagnostics();
     await stopHarness();
   }
 });
@@ -378,7 +368,6 @@ test('pobieranie: anulowanie pauzy zdejmuje timer bez kolejnych komend', async (
   const realClearTimeout = globalThis.clearTimeout;
   const timers: Array<{ ms: number; cancelled: boolean }> = [];
   try {
-    clearWaitDiagnostics();
     await loadBox4(h);
     click(h, '[data-tab="archiwum"]');
     click(h, '.arkmail-arch-download');
@@ -412,13 +401,9 @@ test('pobieranie: anulowanie pauzy zdejmuje timer bez kolejnych komend', async (
     assert.equal(timers[0]?.cancelled, true, 'anulowanie wywoluje clearTimeout');
     await new Promise((resolve) => realSetTimeout(resolve, 50));
     assert.deepEqual(f.sent.slice(before), [], 'po anulowaniu nie ma zadnej kolejnej komendy');
-    const diagnostic = readWaitDiagnostics().find((item) => item.stage === 'pobieranie');
-    assert.equal(diagnostic?.plannedMs, 400);
-    assert.equal(diagnostic?.outcome, 'anulowano');
   } finally {
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
-    clearWaitDiagnostics();
     await stopHarness();
   }
 });
@@ -430,7 +415,6 @@ test('pobieranie: reconnect podczas pauzy zdejmuje timer i blokuje pozna komende
   const realClearTimeout = globalThis.clearTimeout;
   const timers: Array<{ callback: () => void; ms: number; cancelled: boolean }> = [];
   try {
-    clearWaitDiagnostics();
     await loadBox4(h);
     click(h, '[data-tab="archiwum"]');
     click(h, '.arkmail-arch-download');
@@ -459,10 +443,7 @@ test('pobieranie: reconnect podczas pauzy zdejmuje timer i blokuje pozna komende
     timers[0]!.callback();
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
-    await waitRt(
-      () => readWaitDiagnostics().some((item) => item.stage === 'pobieranie' && item.outcome === 'anulowano'),
-      'anulowanie pauzy przez reconnect',
-    );
+    await waitRt(() => notifyText(f, 'Przerwano pobieranie'), 'anulowanie pauzy przez reconnect');
     await new Promise((resolve) => realSetTimeout(resolve, 50));
 
     assert.equal(timers[0]?.cancelled, true, 'reconnect wywoluje clearTimeout');
@@ -471,7 +452,6 @@ test('pobieranie: reconnect podczas pauzy zdejmuje timer i blokuje pozna komende
   } finally {
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
-    clearWaitDiagnostics();
     await stopHarness();
   }
 });
