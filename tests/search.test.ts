@@ -296,6 +296,9 @@ test('szukaj integracja: nowa osoba trafia do kontaktow, Dodaj wszystkie ja widz
     assert.deepEqual(names(), ['Grault'], 'ostatnie wyszukiwanie zasila Dodaj wszystkie');
 
     click(h, '[data-tab="listy"]');
+    // Wyjscie z List czysci pole szukania (kontrakt resetu kontekstu),
+    // wiec powtorka wymaga ponownego wpisania zapytania.
+    setInput(h, '[data-search="temat"]', 'nowy kontakt');
     click(h, '.arkmail-search-go');
     await waitFor(
       () => f.sent.filter((c) => c === 'listy odebrane o temacie nowy kontakt').length === 2,

@@ -66,6 +66,16 @@ export interface MailUiHandlers {
   onSendCompose(input: ComposeSendInput): void;
   onCloseLetter(): void;
   onRefreshBox(box: MailBox): void;
+  /**
+   * Krok 4: klik w skrzynke jako SWIADOME przejscie kontekstu - handler
+   * wykonuje blokade przed zmiana activeBox, resetuje filtry i startuje
+   * dokladnie jedno odswiezenie nowej skrzynki. Zwraca true tylko gdy
+   * zmiana zostala zaakceptowana (przy odrzuceniu UI pozostaje bajtowo
+   * bez zmian, rowniez wpisywane drafty). Opcjonalny: starsze montaze
+   * testowe go nie podaja - wtedy sprymitywizowany fallback
+   * (setActiveBox + onRefreshBox) zachowuje dawny kontrakt odswiezen.
+   */
+  onSelectBox?(box: MailBox): boolean;
   onLoadOlder(box: MailBox): void;
   /** Start petli "Wczytaj wszystkie"; w trakcie petli = Przerwij. */
   onLoadAll(box: MailBox): void;
@@ -334,6 +344,40 @@ const nativeFieldClass = (el: HTMLElement): void => {
    *  litera nie kasowala wynikow i zaznaczenia (zgloszenie 2026-10-30),
    *  commit do store dopiero na klik "Szukaj / Odswiez". */
   const deletionDraft = emptyDeletionFilters();
+
+  /**
+   * Krok 4: reset draftow opuszczanego kontekstu przy JAWNEJ zmianie
+   * zakladki (klik w pasek zakladek). Nigdy sam render - rerender
+   * w obrebie tego samego kontekstu zachowuje wszystkie drafty,
+   * a composeDraft (szkic listu) nie jest filtrem i nigdy tu nie ginie.
+   */
+  const resetDraftsOfTab = (tab: UiTab): void => {
+    if (tab === 'listy') {
+      for (const key of ['osoba', 'temat', 'tresc', 'odDaty', 'doDaty'] as const) {
+        searchDraft[key] = '';
+      }
+    } else if (tab === 'usuwanie') {
+      for (const key of ['osoba', 'temat', 'tresc', 'odDaty', 'doDaty'] as const) {
+        deletionDraft[key] = '';
+      }
+    } else if (tab === 'archiwum') {
+      clearArchiveFilters();
+      archView.sub = 'listy';
+      contactView.filter = '';
+      contactView.sort = 'nazwa';
+      contactView.sub = 'ksiazka';
+    } else if (tab === 'kontakty') {
+      bookFilter = '';
+      groupFilter = '';
+    }
+  };
+
+  const switchTab = (tab: UiTab): void => {
+    const prev = store.state.tab;
+    if (prev === tab) return;
+    resetDraftsOfTab(prev);
+    store.setTab(tab);
+  };
 
   const setButtonLabel = (
     button: HTMLButtonElement,
@@ -719,13 +763,13 @@ const filterClearClass = (viewClass?: string): string =>
       // Fala 14d: '(u)' albo '(u/n)' - nieprzeczytane/niewyslane.
       btn.textContent =
         id === 'listy' ? label + formatBadgeSuffix(state.badge, state.badgeUnsent) : label;
-      btn.addEventListener('click', () => store.setTab(id));
+      btn.addEventListener('click', () => switchTab(id));
       bar.appendChild(btn);
       buttons.push(btn);
     }
     wireTabKeyboard(bar, buttons, (index) => {
       const id = TABS[index]![0];
-      store.setTab(id);
+      switchTab(id);
       (root.querySelector(`[data-tab="${id}"]`) as HTMLButtonElement | null)?.focus();
     });
     return bar;
@@ -828,6 +872,14 @@ const filterClearClass = (viewClass?: string): string =>
     };
     search.addEventListener('click', fireSearch);
     box.addEventListener('change', () => {
+      // Krok 4: nowa skrzynka usuwania startuje z pustym zapytaniem -
+      // stary filtr nie moze zostac automatycznie zastosowany ponownie.
+      for (const key of ['osoba', 'temat', 'tresc', 'odDaty', 'doDaty'] as const) {
+        deletionDraft[key] = '';
+      }
+      filterRow.querySelectorAll('[data-deletion-filter]').forEach((el) => {
+        (el as HTMLInputElement).value = '';
+      });
       store.setDeletionBox(box.value as MailBox);
       fireSearch();
     });
@@ -1014,6 +1066,21 @@ const filterClearClass = (viewClass?: string): string =>
       btn.setAttribute('aria-pressed', String(state.activeBox === box));
       btn.textContent = label;
       btn.addEventListener('click', () => {
+        // Krok 4: swiadome przejscie kontekstu. Kontrola blokady w
+        // handlerze PRZED zmiana activeBox; odrzucenie nie przelacza
+        // skrzynki ani nie startuje odswiezenia (komunikat zajetosci
+        // pozostaje jedynym skutkiem). Fallback dla starych montazy.
+        if (handlers.onSelectBox) {
+          // Zaakceptowana zmiana czysci pola szukajki starej skrzynki;
+          // odrzucenie nie wolno niczego kasowac (komunikat zajetosci
+          // pozostaje jedynym skutkiem dla UI).
+          if (handlers.onSelectBox(box)) {
+            for (const key of ['osoba', 'temat', 'tresc', 'odDaty', 'doDaty'] as const) {
+              searchDraft[key] = '';
+            }
+          }
+          return;
+        }
         store.setActiveBox(box);
         // Fala 11e: klik w skrzynke ZAWSZE odswieza najnowsza strone
         // (replace) - gracz nie moze utknac na nieodswiezonym cache.
@@ -2555,6 +2622,17 @@ const filterClearClass = (viewClass?: string): string =>
     subRow.className = 'arkmail-boxes';
     subRow.setAttribute('role', 'tablist');
     subRow.setAttribute('aria-label', 'Kontakty');
+    // Krok 4: zmiana podwidoku czysci filtry opuszczanego kontekstu;
+    // powrot pokazuje stan poczatkowy (filtry puste).
+    const switchContactSub = (sub: typeof contactView.sub): void => {
+      const prev = contactView.sub;
+      if (prev === sub) return;
+      if (prev === 'ksiazka') bookFilter = '';
+      if (prev === 'grupy') groupFilter = '';
+      contactView.sub = sub;
+      store.refresh();
+    };
+
     const SUBPILLS: Array<[typeof contactView.sub, string]> = [
       ['ksiazka', 'Ksiazka adresowa'],
       ['aliasy', 'Aliasy pocztowe'],
@@ -2581,17 +2659,13 @@ const filterClearClass = (viewClass?: string): string =>
       pill.setAttribute('aria-controls', `arkmail-contact-panel-${sub}`);
       pill.tabIndex = contactView.sub === sub ? 0 : -1;
       pill.textContent = label;
-      pill.addEventListener('click', () => {
-        contactView.sub = sub;
-        store.refresh();
-      });
+      pill.addEventListener('click', () => switchContactSub(sub));
       subRow.appendChild(pill);
       buttons.push(pill);
     }
     wireTabKeyboard(subRow, buttons, (index) => {
       const sub = SUBPILLS[index]![0];
-      contactView.sub = sub;
-      store.refresh();
+      switchContactSub(sub);
       (root.querySelector(`[data-contact-tab="${sub}"]`) as HTMLButtonElement | null)?.focus();
     });
     pane.appendChild(subRow);
@@ -3011,7 +3085,11 @@ const filterClearClass = (viewClass?: string): string =>
             // "Archiwum listow" - osoby i listy nie stoja jedno nad
             // drugim. Kolejnosc: sub -> filtr -> scroll (deterministyczna).
             archView.sub = 'listy';
-            store.setTab('archiwum');
+            switchTab('archiwum');
+            // Skok w obrebie Archiwum nie zmienia zakladki (switchTab
+            // bez akcji) - repaint wymuszamy jawno, zeby nowy sub i
+            // filtry byly od razu widoczne.
+            store.refresh();
             // Zgloszenie 2026-11-05 (A2): po skoku przewijamy widok do
             // listy listow - panel osob (teraz rozwiniety) nie wymusza
             // dlugiego recznego scrolla. Guard na wypadek braku metody
@@ -3115,6 +3193,21 @@ const filterClearClass = (viewClass?: string): string =>
     subRow.className = 'arkmail-boxes';
     subRow.setAttribute('role', 'tablist');
     subRow.setAttribute('aria-label', 'Archiwum');
+    // Krok 4: zmiana podwidoku czysci filtry opuszczanego kontekstu
+    // (filtry listy albo filtr/sort panelu osob); powrot pokazuje stan
+    // poczatkowy.
+    const switchArchSub = (sub: typeof archView.sub): void => {
+      const prev = archView.sub;
+      if (prev === sub) return;
+      if (prev === 'listy') clearArchiveFilters();
+      if (prev === 'osoby') {
+        contactView.filter = '';
+        contactView.sort = 'nazwa';
+      }
+      archView.sub = sub;
+      store.refresh();
+    };
+
     const ARCH_SUBS: Array<[typeof archView.sub, string]> = [
       ['listy', 'Archiwum listow'],
       ['osoby', 'Osoby z listow'],
@@ -3136,17 +3229,13 @@ const filterClearClass = (viewClass?: string): string =>
       pill.setAttribute('aria-controls', `arkmail-archive-panel-${sub}`);
       pill.tabIndex = archView.sub === sub ? 0 : -1;
       pill.textContent = label;
-      pill.addEventListener('click', () => {
-        archView.sub = sub;
-        store.refresh();
-      });
+      pill.addEventListener('click', () => switchArchSub(sub));
       subRow.appendChild(pill);
       buttons.push(pill);
     }
     wireTabKeyboard(subRow, buttons, (index) => {
       const sub = ARCH_SUBS[index]![0];
-      archView.sub = sub;
-      store.refresh();
+      switchArchSub(sub);
       (root.querySelector(`[data-archive-tab="${sub}"]`) as HTMLButtonElement | null)?.focus();
     });
     pane.appendChild(subRow);

@@ -231,11 +231,76 @@ export class MailUiStore {
     };
   }
 
+  /**
+   * Rewizja swiadomej zmiany kontekstu (sekcja 1 planu): zwiekszaja ja
+   * wylacznie jawne operacje przejsc (zmiana zakladki, zmiana skrzynki,
+   * zmiana skrzynki usuwania); zwykly render/rerender nie. Wiszace
+   * wyszukiwanie porownuje rewizje po odpowiedzi - tylko aktualna
+   * rewizja moze mutowac widok.
+   */
+  private contextRev = 0;
+
+  get contextRevision(): number {
+    return this.contextRev;
+  }
+
   setTab(tab: UiTab): void {
+    if (this.current.tab === tab) return;
     const patch: Partial<MailUiState> = { tab };
+    if (this.current.tab === 'listy') {
+      // Wyjscie z List: konczy tryb szukania, usuwa wpisy stashedViews
+      // i przywraca pelne widoki skrzynek.
+      patch.search = null;
+      const boxes = { ...this.current.boxes };
+      let restored = false;
+      for (const box of Object.keys(this.stashedViews) as MailBox[]) {
+        const stashed = this.stashedViews[box];
+        delete this.stashedViews[box];
+        if (stashed) {
+          boxes[box] = stashed;
+          restored = true;
+        }
+      }
+      if (restored) {
+        patch.boxes = boxes;
+        const b = computeBadges(boxes);
+        patch.badge = b.unread;
+        patch.badgeUnsent = b.unsent;
+      }
+    }
     if (this.current.tab === 'usuwanie' && tab !== 'usuwanie') {
       patch.deletion = deletionState(this.current.deletion.revision + 1);
     }
+    this.contextRev += 1;
+    this.update(patch);
+  }
+
+  /**
+   * Swiadoma zmiana skrzynki (klik): konczy stary tryb wyszukiwania,
+   * przywraca pelny widok poprzedniej skrzynki i uniewaznia rewizje.
+   * Bez zmiany (ta sama skrzynka) nie resetuje kontekstu - klik w
+   * aktywna skrzynke to odswiezenie, nie zmiana kontekstu.
+   */
+  selectBox(box: MailBox): void {
+    if (box === this.current.activeBox) {
+      this.update({ activeBox: box });
+      return;
+    }
+    const patch: Partial<MailUiState> = { activeBox: box };
+    const search = this.current.search;
+    if (search) {
+      const stashed = this.stashedViews[search.box];
+      delete this.stashedViews[search.box];
+      patch.search = null;
+      if (stashed) {
+        const boxes = { ...this.current.boxes, [search.box]: stashed };
+        patch.boxes = boxes;
+        const b = computeBadges(boxes);
+        patch.badge = b.unread;
+        patch.badgeUnsent = b.unsent;
+      }
+    }
+    this.contextRev += 1;
     this.update(patch);
   }
 
@@ -487,18 +552,10 @@ export class MailUiStore {
   }
 
   setDeletionBox(box: MailBox): void {
-    this.update({
-      deletion: {
-        ...this.current.deletion,
-        box,
-        command: null,
-        result: null,
-        selected: [],
-        message: null,
-        revision: this.current.deletion.revision + 1,
-        armedAt: 0,
-      },
-    });
+    // Krok 4: nowa skrzynka usuwania startuje z pustym zapytaniem -
+    // pelny reset stanu (rowniez filtrow) i uniewaznienie rewizji.
+    this.contextRev += 1;
+    this.update({ deletion: { ...deletionState(this.current.deletion.revision + 1), box } });
   }
 
   // Commit filtrow z ekranu (przycisk 'Szukaj / Odswiez'). Celowo NIE kasuje

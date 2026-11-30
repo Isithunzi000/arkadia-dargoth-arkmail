@@ -3039,6 +3039,17 @@ export async function init(api: PluginApi) {
       if (manualOperationBlocked()) return;
       refreshBoxes([box], "sync", "manual");
     },
+    // Krok 4: klik w skrzynke jako swiadome przejscie kontekstu.
+    // Kontrola blokady PRZED zmiana activeBox: odrzucona zmiana nie
+    // przelacza skrzynki, nie startuje odswiezenia, nie wykonuje
+    // ogolnego anulowania transakcji i nie kolejkuje sie na pozniej -
+    // dotychczasowy komunikat zajetosci pozostaje jedynym skutkiem.
+    onSelectBox: (box) => {
+      if (manualOperationBlocked()) return false;
+      ui.selectBox(box);
+      refreshBoxes([box], "sync", "manual");
+      return true;
+    },
     onLoadOlder: (box) => {
       if (manualOperationBlocked()) return;
       loadOlder(box);
@@ -3062,17 +3073,24 @@ export async function init(api: PluginApi) {
       };
       ui.setBusy(`Szukam w skrzynce ${box}...`);
       const generation = connectionGeneration;
+      // Krok 4: rewizja swiadomego kontekstu na starcie. Zmiana kontekstu
+      // w trakcie (zakladka/skryzka) uniewaznia tylko mutacje UI;
+      // trwale skutki wykonanego odczytu sa ksiegowane niezaleznie.
+      const revision = ui.contextRevision;
       void runExclusive(async () => {
           const res = await mailbox.fetch(box, search.command, { filtered: true });
-          // Fala 41: wyniki szukania tez wklejane pod tozsamoscia
-          // przebiegu (numeracja selekcji nie koliduje z pelnymi
-          // listinguami - inny scanKey).
-          const searchRecords = res.kind === "lista" ? recordsOfListing(box, res.entries) : undefined;
-          // Fala 14f: puste wyniki szukania tez nadpisuja kontekst serwera.
-          if (res.kind !== "lista") bumpCtx(box, search);
-          ui.setSearch({ box, label: searchDescription(box, originalQuery) });
-          ui.applySearchResults(box, res);
-          if (res.kind === "lista" && searchRecords !== undefined) {
+          // Krok 4: odpowiedz ze zmienionej generacji (reconnect itp.)
+          // jest porzucana CALKOWICIE - bez archiwum, listingCtx,
+          // wpisow ctx, UI, notyfikacji i czyszczenia cudzej zajetosci.
+          if (generation !== connectionGeneration) return;
+          // Obowiazkowe ksiegowanie trwale (tez przy nieaktualnej
+          // rewizji UI): resolveEntry() zalezy od zgodnosci znacznika
+          // listingu, wiec bumpCtx/scalenie NIE WOLNO pominac.
+          if (res.kind === "lista") {
+            // Fala 41: wyniki szukania tez wklejane pod tozsamoscia
+            // przebiegu (numeracja selekcji nie koliduje z pelnymi
+            // listinguami - inny scanKey).
+            const searchRecords = recordsOfListing(box, res.entries);
             // Cache (jak przy kazdym listingu): wyniki tez do archiwum,
             // wpisy dostaja archiveId rozwiazanych rekordow.
             const merged = mergeListingPage(ui.state.archive, box, searchRecords);
@@ -3084,19 +3102,33 @@ export async function init(api: PluginApi) {
             ui.setArchive(merged.letters);
             stampEntries(box, res.entries, merged.resolvedIds, search);
             finalizeArchiveChange();
+          } else {
+            // Fala 14f: puste wyniki szukania tez nadpisuja kontekst serwera.
+            bumpCtx(box, search);
+          }
+          // Dopiero po ksiegowaniu: mutacje UI wylacznie dla aktualnej
+          // rewizji. Nieaktualna nie moze zmienic activeBox, search,
+          // boxes, stashedViews, szkicow, zaznaczenia ani komunikatow.
+          if (revision !== ui.contextRevision) return;
+          ui.setSearch({ box, label: searchDescription(box, originalQuery) });
+          ui.applySearchResults(box, res);
+          if (res.kind === "lista") {
             notify(api, `Wyniki szukania (${formatListCount(res.entries.length)}).`, { level: "success" });
           } else {
             notify(api, "Brak pasujacych listow.");
           }
         })
         .catch((err: unknown) => {
-          if (!isOperationCancelled(err)) {
-            notify(
-          api,
-          humanizeMailError(err instanceof Error ? err.message : String(err)),
-          { title: "Blad szukania", level: "error" },
-        );
-          }
+          // Pozny blad: bez starego toastu (rewizja/generacja) i bez
+          // zdejmowania cudzej zajetosci (warunek w finally).
+          if (isOperationCancelled(err)) return;
+          if (generation !== connectionGeneration) return;
+          if (revision !== ui.contextRevision) return;
+          notify(
+            api,
+            humanizeMailError(err instanceof Error ? err.message : String(err)),
+            { title: "Blad szukania", level: "error" },
+          );
         })
         .finally(() => {
           if (generation === connectionGeneration && !lock.locked) ui.setBusy(null);

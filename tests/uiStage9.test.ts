@@ -200,15 +200,24 @@ test('4.1/4.11: kazde odstepstwo od domyslnego stanu aktywuje oba przyciski', ()
     ['doDaty', '2000-01-02'],
   ] as const) {
     setInput(q(container, `[data-filter="${key}"]`), value);
+    // Krok 4: odstepstwo aktywuje przycisk czyszczenia WLASNEGO
+    // podwidoku; przejscie do Osob czysci filtry listow, wiec tam
+    // przycisk jest wylaczony, a powrot pokazuje stan poczatkowy.
+    assert.equal(q(container, '.arkmail-arch-clear').getAttribute('disabled'), null, key);
     openArchiveSub(container, 'Osoby z listow');
-    assert.equal(q(container, '[data-arch-people-clear]').getAttribute('disabled'), null, key);
-    click(q(container, '[data-arch-people-clear]'));
+    assert.equal(q(container, '[data-arch-people-clear]').getAttribute('disabled'), '1', key);
     openArchiveSub(container, 'Archiwum listow');
+    assert.equal(q(container, `[data-filter="${key}"]`).value, '', key);
+    click(q(container, '.arkmail-arch-clear'));
   }
   change(q(container, '[data-filter="skrzynka"]'), 'wyslane');
+  assert.equal(q(container, '.arkmail-arch-clear').getAttribute('disabled'), null);
   openArchiveSub(container, 'Osoby z listow');
-  assert.equal(q(container, '[data-arch-people-clear]').getAttribute('disabled'), null);
-  click(q(container, '[data-arch-people-clear]'));
+  assert.equal(q(container, '[data-arch-people-clear]').getAttribute('disabled'), '1');
+  openArchiveSub(container, 'Archiwum listow');
+  assert.equal(q(container, '[data-filter="skrzynka"]').value, '');
+  click(q(container, '.arkmail-arch-clear'));
+  openArchiveSub(container, 'Osoby z listow');
   setInput(q(container, '[data-filter="kontakty"]'), 'Cor');
   assert.equal(q(container, '[data-arch-people-clear]').getAttribute('disabled'), null);
   click(q(container, '[data-arch-people-clear]'));
