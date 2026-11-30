@@ -52,7 +52,7 @@ export interface EmptyListing {
   reason: 'puste' | 'filtr';
 }
 
-export type LetterHeaderField = 'numer' | 'od' | 'temat' | 'do' | 'dw' | 'data';
+export type LetterHeaderField = 'numer' | 'od' | 'temat' | 'do' | 'dw' | 'udw' | 'data';
 
 export interface LetterHeaderLine {
   field: LetterHeaderField;

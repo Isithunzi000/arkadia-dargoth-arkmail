@@ -39,6 +39,7 @@ function openWideLetter(store: MailUiStore): void {
     subject: `Raport ${'X'.repeat(220)}`,
     to: 'OdbiorcaTest',
     cc: null,
+    bcc: null,
     date: null,
     body: ['Syntetyczna tresc'],
   });

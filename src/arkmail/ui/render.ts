@@ -1345,6 +1345,7 @@ const filterClearClass = (viewClass?: string): string =>
     const parts = [`Od: ${l.from}`];
     if (l.to) parts.push(`Do: ${l.to}`);
     if (l.cc) parts.push(`DW: ${l.cc}`);
+    if (l.bcc) parts.push(`UDW: ${l.bcc}`);
     if (l.date) parts.push(l.date);
     meta.textContent = parts.join(' | ');
     heading.appendChild(meta);

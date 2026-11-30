@@ -34,7 +34,7 @@ function mount(store: MailUiStore) {
 }
 
 function letter(): LetterContent {
-  return { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, date: null, body: ['czesc'] };
+  return { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, bcc: null, date: null, body: ['czesc'] };
 }
 
 function withBox(s: MailUiStore): MailUiStore {

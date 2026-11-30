@@ -29,7 +29,7 @@ function lista(box: 'odebrane' | 'nieprzeczytane', entries: Partial<import('../s
 }
 
 function letter(): LetterContent {
-  return { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, date: null, body: ['czesc'] };
+  return { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, bcc: null, date: null, body: ['czesc'] };
 }
 
 test('ui: stan poczatkowy', () => {

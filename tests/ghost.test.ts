@@ -264,7 +264,7 @@ test('ghost: szukajka osoby nie ma podpowiedzi, a Przekaz ja zachowuje', () => {
   const s2 = new MailUiStore({ tab: 'list' });
   s2.setContacts([contact('Corge', 200)]);
   s2.openLetter('odebrane', {
-    number: 1, from: 'A', subject: 'X', to: 'B', cc: null, date: null, body: ['t'],
+    number: 1, from: 'A', subject: 'X', to: 'B', cc: null, bcc: null, date: null, body: ['t'],
   });
   const c2 = mount(s2);
   type(input(c2, '[data-field="forward"]'), 'cor');

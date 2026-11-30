@@ -54,6 +54,7 @@ function opened(over: Partial<LetterContent> = {}): LetterContent {
     subject: 'Syntetyczny temat',
     to: 'Pierwszy, Drugi',
     cc: 'Trzeci',
+    bcc: null,
     date: 'Wt, 24 VIII 1999, 00:11:12',
     body: ['Syntetyczna tresc'],
     ...over,
@@ -95,7 +96,7 @@ test('naglowki: swiezy odebrany zapisuje jeden komplet pod archiveId', () => {
 
   assert.equal(saved.id, 'rekord-1');
   assert.equal(saved.party, 'Listing');
-  assert.deepEqual(headersOf(saved), { from: 'Nadawca', to: '', cc: null });
+  assert.deepEqual(headersOf(saved), { from: 'Nadawca', to: '', cc: null, bcc: null });
   assert.deepEqual(saved.body, ['Syntetyczna tresc']);
 });
 
@@ -110,6 +111,7 @@ test('naglowki: swiezy wyslany bez wpisu zapisuje Od, Do i DW', () => {
     from: 'Nadawca',
     to: 'Pierwszy, Drugi',
     cc: 'Trzeci',
+    bcc: null,
   });
   assert.equal(saved.party, 'Pierwszy, Drugi');
 });

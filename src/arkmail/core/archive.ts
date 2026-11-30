@@ -15,11 +15,17 @@ import { fromISODate } from './protocol/commands.js';
 import type { MailboxEntry } from './session/mailbox.js';
 import type { LetterContent } from './session/pager.js';
 
-/** Komplet naglowkow pochodzacy z jednego zaakceptowanego odczytu pagera. */
+/**
+ * Komplet naglowkow pochodzacy z jednego zaakceptowanego odczytu pagera.
+ * Trzy stany bcc: napis = odczytane UDW; null = pelny odczyt
+ * potwierdzil brak naglowka UDW w tej kopii; brak wlasciwosci = stary
+ * rekord, UDW nieznane. Walidacja i zapis musza zachowac roznice.
+ */
 export interface ArchiveHeaders {
   from: string;
   to: string;
   cc: string | null;
+  bcc?: string | null;
 }
 
 export interface ArchiveLetter {
@@ -224,6 +230,7 @@ export function fromOpenedLetter(
     from: letter.from,
     to: letter.to,
     cc: letter.cc,
+    bcc: letter.bcc,
   };
   if (entry) {
     // Fala 41: swiezy wpis niesie archiveId rekordu z listingu - tresc
@@ -255,7 +262,10 @@ export function fromOpenedLetter(
   };
 }
 
-/** Pelna migawka z cache albo wiarygodny fallback samego listingu. */
+/** Pelna migawka z cache albo wiarygodny fallback samego listingu.
+ *  Rzut braku wlasciwosci bcc na null jest WYLACZNIE reprezentacja do
+ *  podgladu, odpowiedzi i eksportu - nigdy nie zapisuje sie z powrotem
+ *  do rekordu jako nowa wiedza. */
 export function archiveLetterContent(letter: ArchiveLetter): LetterContent {
   const sender = SENDER_BOXES.has(letter.box);
   const headers = letter.headers;
@@ -265,6 +275,7 @@ export function archiveLetterContent(letter: ArchiveLetter): LetterContent {
     subject: letter.subject,
     to: headers?.to ?? (sender ? '' : letter.party),
     cc: headers ? headers.cc : null,
+    bcc: headers ? (headers.bcc ?? null) : null,
     date: letter.dateRaw,
     body: letter.body,
   };
@@ -299,13 +310,20 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Dane z dysku sa niezaufane; niepelny komplet jest traktowany jako brak. */
+/** Dane z dysku sa niezaufane; niepelny komplet jest traktowany jako brak.
+ *  Nieobecnosc bcc (stare rekordy) zostaje nieobecnoscia - zaden etap
+ *  walidacji nie wolno przepisac jej na potwierdzony null. */
 function validArchiveHeaders(value: unknown): ArchiveHeaders | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const candidate = value as Record<string, unknown>;
   if (typeof candidate.from !== 'string' || typeof candidate.to !== 'string') return undefined;
   if (candidate.cc !== null && typeof candidate.cc !== 'string') return undefined;
-  return { from: candidate.from, to: candidate.to, cc: candidate.cc };
+  const headers: ArchiveHeaders = { from: candidate.from, to: candidate.to, cc: candidate.cc };
+  if ('bcc' in candidate) {
+    if (candidate.bcc !== null && typeof candidate.bcc !== 'string') return undefined;
+    headers.bcc = candidate.bcc;
+  }
+  return headers;
 }
 
 function mergeArchiveDuplicates(group: ArchiveLetter[]): ArchiveLetter {
@@ -602,11 +620,11 @@ export function filterVisibleArchive(
     }
     if (filter.do !== undefined) {
       if (!RECIPIENT_BOXES.has(l.box)) continue;
-      if (!norm(`${content.to}, ${content.cc ?? ''}`).includes(norm(filter.do))) continue;
+      if (!norm(`${content.to}, ${content.cc ?? ''}, ${content.bcc ?? ''}`).includes(norm(filter.do))) continue;
     }
     if (
       filter.osoba !== undefined &&
-      !norm(`${content.from}, ${content.to}, ${content.cc ?? ''}`).includes(norm(filter.osoba))
+      !norm(`${content.from}, ${content.to}, ${content.cc ?? ''}, ${content.bcc ?? ''}`).includes(norm(filter.osoba))
     )
       continue;
     if (filter.temat !== undefined && !norm(l.subject).includes(norm(filter.temat))) continue;
@@ -634,11 +652,11 @@ export function filterLetters(
     }
     if (filter.do !== undefined) {
       if (!RECIPIENT_BOXES.has(l.box)) return false;
-      if (!norm(`${content.to}, ${content.cc ?? ''}`).includes(norm(filter.do))) return false;
+      if (!norm(`${content.to}, ${content.cc ?? ''}, ${content.bcc ?? ''}`).includes(norm(filter.do))) return false;
     }
     if (
       filter.osoba !== undefined &&
-      !norm(`${content.from}, ${content.to}, ${content.cc ?? ''}`).includes(norm(filter.osoba))
+      !norm(`${content.from}, ${content.to}, ${content.cc ?? ''}, ${content.bcc ?? ''}`).includes(norm(filter.osoba))
     )
       return false;
     if (filter.skrzynka !== undefined && l.box !== filter.skrzynka) return false;

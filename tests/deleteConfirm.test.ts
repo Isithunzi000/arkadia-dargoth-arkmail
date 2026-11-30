@@ -79,7 +79,7 @@ function openLetterWithSource(s: MailUiStore): MailboxEntry {
   const source = entry({ number: 3 });
   s.openLetter(
     'odebrane',
-    { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, date: null, body: ['czesc'] },
+    { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, bcc: null, date: null, body: ['czesc'] },
     source,
   );
   return source;

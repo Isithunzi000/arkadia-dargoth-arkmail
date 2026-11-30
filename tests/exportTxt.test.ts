@@ -246,7 +246,7 @@ function replayLetter(
   f.fire('> ', 'prompt');
 }
 
-test('widok listu: UDW jest zachowane jako DW przy zapisie TXT', async () => {
+test('widok listu: UDW jest zachowane jako UDW przy zapisie TXT', async () => {
   const h = await startHarness();
   const { f } = h;
   setDownloadImpl((name, data) => captured.push({ name, data }));
@@ -279,7 +279,7 @@ test('widok listu: UDW jest zachowane jako DW przy zapisie TXT', async () => {
     assert.ok(txt.includes('najnowszy'), 'temat w TXT');
     assert.ok(txt.includes('Od: Corge'), 'meta Od w TXT');
     assert.ok(txt.includes('Do: Waldo'), 'meta Do w TXT');
-    assert.ok(txt.includes('DW: Bar'), 'meta DW w TXT');
+    assert.ok(txt.includes('UDW: Bar'), 'meta UDW w TXT');
     assert.ok(txt.includes('skrzynka: odebrane'), 'skrzynka w TXT');
     assert.ok(txt.includes('Tresc pierwszego.'), 'tresc w TXT');
     assert.equal(f.sent.length, base, 'eksport bez komend do serwera');

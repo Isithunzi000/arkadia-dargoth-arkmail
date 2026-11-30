@@ -25,6 +25,8 @@ export interface LetterTxtInput {
   from?: string;
   to?: string;
   cc?: string | null;
+  /** UDW: osobna etykieta wylacznie dla niepustego odczytanego bcc. */
+  bcc?: string | null;
   date?: string | null;
   box: MailBox;
   body: string[];
@@ -36,6 +38,7 @@ export function letterTxt(l: LetterTxtInput): string {
   if (l.from) meta.push(`Od: ${stripAnsi(l.from)}`);
   if (l.to) meta.push(`Do: ${stripAnsi(l.to)}`);
   if (l.cc) meta.push(`DW: ${stripAnsi(l.cc)}`);
+  if (l.bcc) meta.push(`UDW: ${stripAnsi(l.bcc)}`);
   if (l.date) meta.push(stripAnsi(l.date));
   meta.push(`skrzynka: ${l.box}`);
   const lines = [stripAnsi(l.subject), meta.join(' | '), '', ...l.body.map(stripAnsi)];
@@ -49,9 +52,9 @@ export function archiveLetterTxt(l: ArchiveLetter): string {
 
 /** Wszystkie znane strony listu do nazwy pliku; puste pola pomijane. */
 export function letterFileParties(
-  l: Pick<LetterTxtInput, 'from' | 'to' | 'cc'>,
+  l: Pick<LetterTxtInput, 'from' | 'to' | 'cc' | 'bcc'>,
 ): string {
-  return [l.from ?? '', l.to ?? '', l.cc ?? '']
+  return [l.from ?? '', l.to ?? '', l.cc ?? '', l.bcc ?? '']
     .filter((party) => party.trim() !== '')
     .join(', ');
 }

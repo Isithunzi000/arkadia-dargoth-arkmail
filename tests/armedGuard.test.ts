@@ -128,7 +128,7 @@ test('guard: "Usun" otwartego listu uzbraja data-armed i daje rozbroic ESC', () 
   };
   store.openLetter(
     'odebrane',
-    { number: 1, from: 'Fred', subject: 'X', to: 'Bar', cc: null, date: null, body: ['t'] },
+    { number: 1, from: 'Fred', subject: 'X', to: 'Bar', cc: null, bcc: null, date: null, body: ['t'] },
     source as never,
   );
   const { container, calls } = mount(store);

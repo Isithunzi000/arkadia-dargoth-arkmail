@@ -190,6 +190,7 @@ test('fromOpenedLetter: z wpisu listingu - id zgodne, flaga forwarded, read', ()
     subject: 'najnowszy',
     to: '',
     cc: null,
+    bcc: null,
     date: 'Wt, 24 VIII 1999, 00:11:12',
     body: ['czesc', 'co slychac'],
   };
@@ -207,6 +208,7 @@ test('fromOpenedLetter: bez wpisu listingu - fallback z naglowkow pagera', () =>
     subject: 'liscik 3',
     to: 'Bar',
     cc: null,
+    bcc: null,
     date: 'Cz, 28 X 1999, 00:31:37',
     body: ['x'],
   };

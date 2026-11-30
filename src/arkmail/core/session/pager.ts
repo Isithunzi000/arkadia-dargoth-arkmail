@@ -39,6 +39,8 @@ export interface LetterContent {
   subject: string;
   to: string;
   cc: string | null;
+  /** UDW z naglowka; null = pelny odczyt potwierdzil brak naglowka. */
+  bcc: string | null;
   date: string | null;
   body: string[];
 }
@@ -275,8 +277,13 @@ export class PagerSession {
     return new Promise((resolve, reject) => {
       const session = this.transport.openSession();
       const letter: LetterContent = {
-        number: numer, from: '', subject: '', to: '', cc: null, date: null, body: [],
+        number: numer, from: '', subject: '', to: '', cc: null, bcc: null,
+        date: null, body: [],
       };
+      /** Ostatni naglowek akceptujacy kontynuacje ('od'/'temat'/'do'/'dw'/
+       *  'udw'). Inna niepasujaca linia przed Data przerywa kontekst,
+       *  wiec osierocona kontynuacja nigdy nie trafia do obcego pola. */
+      let lastHeader: 'od' | 'temat' | 'do' | 'dw' | 'udw' | null = null;
       let pager: PagerPrompt = { lo: 0, hi: 0, current: numer };
       let state: State = 'letter';
       let headersDone = false;
@@ -693,12 +700,15 @@ export class PagerSession {
                 return;
               }
               letter.number = received;
-            } else if (h.field === 'od') letter.from = h.value;
-            else if (h.field === 'temat') letter.subject = h.value;
-            else if (h.field === 'do') letter.to = h.value;
-            else if (h.field === 'dw') letter.cc = h.value;
+              lastHeader = null;
+            } else if (h.field === 'od') { letter.from = h.value; lastHeader = 'od'; }
+            else if (h.field === 'temat') { letter.subject = h.value; lastHeader = 'temat'; }
+            else if (h.field === 'do') { letter.to = h.value; lastHeader = 'do'; }
+            else if (h.field === 'dw') { letter.cc = h.value; lastHeader = 'dw'; }
+            else if (h.field === 'udw') { letter.bcc = h.value; lastHeader = 'udw'; }
             else if (h.field === 'data') {
               letter.date = h.value;
+              lastHeader = null;
               headersDone = true;
               // Body moze byc puste (pusta linia i koniec) - cisza po
               // naglowkach tez ma domknac sesje (prompt nie musi dojsc).
@@ -706,6 +716,32 @@ export class PagerSession {
             }
             return;
           }
+          // Kontynuacja lamanej czesci naglowka: co najmniej dwa biale
+          // znaki, fragment niepusty po przycieciu. Doklejamy jedna
+          // spacja, bez normalizacji przecinkow, spojnikow, kolejnosci
+          // ani wielkosci liter. Linia z samych bialych znakow nie jest
+          // kontynuacja - przerywa kontekst i nie dokleja pustego fragmentu.
+          const continuation = line.text.match(/^\s{2,}\S(?:.*\S)?\s*$/);
+          if (continuation) {
+            if (lastHeader !== null) {
+              const fragment = line.text.trim();
+              const field = lastHeader;
+              const current =
+                field === 'od' ? letter.from
+                  : field === 'temat' ? letter.subject
+                    : field === 'do' ? letter.to
+                      : field === 'dw' ? letter.cc
+                        : letter.bcc;
+              const joined = current === null || current === '' ? fragment : `${current} ${fragment}`;
+              if (field === 'od') letter.from = joined;
+              else if (field === 'temat') letter.subject = joined;
+              else if (field === 'do') letter.to = joined;
+              else if (field === 'dw') letter.cc = joined;
+              else letter.bcc = joined;
+            }
+            return;
+          }
+          lastHeader = null;
           return;
         }
 

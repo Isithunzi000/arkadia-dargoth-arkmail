@@ -149,8 +149,8 @@ test('naglowki listu: List/Od/Temat/Do/Data z fixture', () => {
   assert.deepEqual(parseLetterHeaderLine(lines[start + 4]), { field: 'data', value: 'Wt, 24 VIII 1999, 00:11:12' });
 });
 
-test('naglowki listu: UDW jest zapisane jako DW, a zwykle DW pozostaje bez zmian', () => {
-  assert.deepEqual(parseLetterHeaderLine('UDW  : Trzeci'), { field: 'dw', value: 'Trzeci' });
+test('naglowki listu: UDW i DW sa rozpoznawane jako osobne pola', () => {
+  assert.deepEqual(parseLetterHeaderLine('UDW  : Trzeci'), { field: 'udw', value: 'Trzeci' });
   assert.deepEqual(parseLetterHeaderLine('DW   : Bar'), { field: 'dw', value: 'Bar' });
 });
 

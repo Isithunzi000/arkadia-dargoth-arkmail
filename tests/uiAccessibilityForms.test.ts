@@ -276,7 +276,7 @@ test('T12: Enter przekazuje list dokladnie raz', () => {
   };
   store.openLetter(
     'odebrane',
-    { number: 1, from: 'Fred', subject: 'Temat', to: 'Grault', cc: null, date: null, body: ['Tresc'] },
+    { number: 1, from: 'Fred', subject: 'Temat', to: 'Grault', cc: null, bcc: null, date: null, body: ['Tresc'] },
     source as never,
   );
   const { container, calls, off } = mount(store);

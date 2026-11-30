@@ -76,7 +76,7 @@ function source(): MailboxEntry {
 function openLetter(store: MailUiStore, withSource = true): MailUiStore {
   store.openLetter(
     'odebrane',
-    { number: 1, from: 'Foo', subject: 'Temat', to: 'Bar', cc: null, date: null, body: ['Tresc'] },
+    { number: 1, from: 'Foo', subject: 'Temat', to: 'Bar', cc: null, bcc: null, date: null, body: ['Tresc'] },
     ...(withSource ? [source()] : []),
   );
   return store;

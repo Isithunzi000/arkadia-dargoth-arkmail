@@ -81,7 +81,7 @@ test('odczyt bez widocznego promptu pagera: q wymaga potwierdzenia zwyklym promp
   );
 });
 
-test('odczyt naglowka UDW: kompletny list zachowuje odbiorce DW', async () => {
+test('odczyt naglowka UDW: UDW trafia do bcc, a DW pozostaje puste', async () => {
   const t = new MockTransport();
   const s = new PagerSession(t, OPTS);
   const op = settle(s.readLetter(1));
@@ -97,7 +97,8 @@ test('odczyt naglowka UDW: kompletny list zachowuje odbiorce DW', async () => {
   if (!out.ok) return;
   assert.equal(out.value.letter.from, 'Gracz');
   assert.equal(out.value.letter.to, 'Waldo');
-  assert.equal(out.value.letter.cc, 'Trzeci');
+  assert.equal(out.value.letter.cc, null);
+  assert.equal(out.value.letter.bcc, 'Trzeci');
 });
 
 /** Naglowki listu jak w FRAMED_LETTER, bez ramki. */

@@ -2926,6 +2926,7 @@ export async function init(api: PluginApi) {
         from: l.from,
         to: l.to,
         cc: l.cc,
+        bcc: l.bcc,
         date: l.date,
         box: l.box,
         body: l.body,

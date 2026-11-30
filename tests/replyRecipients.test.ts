@@ -17,6 +17,7 @@ function letter(box: MailBox, over: Partial<ReplyAllLetter> = {}): ReplyAllLette
     subject: 'Syntetyczny temat',
     to: 'Gracz',
     cc: null,
+    bcc: null,
     date: null,
     body: ['Syntetyczna tresc'],
     ...over,

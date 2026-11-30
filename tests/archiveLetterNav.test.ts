@@ -37,6 +37,7 @@ const LETTER: LetterContent = {
   subject: 'najnowszy',
   to: 'Waldo',
   cc: null,
+  bcc: null,
   date: 'Wt, 24 VIII 1999, 00:11:12',
   body: ['Tresc.'],
 };

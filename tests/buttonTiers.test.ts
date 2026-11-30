@@ -56,7 +56,7 @@ function withBox(store: MailUiStore): MailUiStore {
 function openLetter(store: MailUiStore): MailUiStore {
   store.openLetter(
     'odebrane',
-    { number: 1, from: 'Foo', subject: 'Temat', to: 'Bar', cc: null, date: null, body: ['Tresc'] },
+    { number: 1, from: 'Foo', subject: 'Temat', to: 'Bar', cc: null, bcc: null, date: null, body: ['Tresc'] },
     source(),
   );
   return store;

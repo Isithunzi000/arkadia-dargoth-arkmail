@@ -232,6 +232,7 @@ test('reply-all: jeden odczyt zapisuje komplet przed prefillem, a kolejne otwarc
       from: 'Nadawca',
       to: 'Foo, Pierwszy',
       cc: 'Trzeci',
+      bcc: null,
     });
 
     await openCached(h);
@@ -396,7 +397,7 @@ test('reply-all: blad trwalego zapisu nie daje prefillu ani trwalego kompletu', 
   }
 });
 
-test('reply-all: odzyskane UDW respektuje Tylko DW, a cytat pochodzi z tego samego otwartego rekordu', async () => {
+test('reply-all: odzyskane UDW nie jest traktowane jako DW przy zakresie Tylko DW', async () => {
   const h = await startHarness({ archive: [record()] });
   try {
     await openCached(h);
@@ -408,15 +409,13 @@ test('reply-all: odzyskane UDW respektuje Tylko DW, a cytat pochodzi z tego same
     replayListing(h);
     await waitRt(() => h.f.sent.includes('przeczytaj list 3'), 'odczyt dla Tylko DW');
     replayLetter(h, 3, 'UDW');
-    await waitRt(() => {
-      const element = h.content.querySelector('[data-field="adresat"]') as Field | null;
-      return element?.value === 'Trzeci';
-    }, 'oryginalne UDW jako Adresat');
-    assert.equal(field(h, 'dw').value, '');
-    assert.equal(field(h, 'temat').value, 'Odp: Syntetyczny temat');
-    assert.equal(field(h, 'tresc').value, `\n\n---\n${BODY}\n---`);
+    await waitRt(
+      () => notifyText(h.f, 'List nie ma odbiorcow DW, wiec nie mozna przygotowac odpowiedzi tylko do DW.'),
+      'UDW nie trafia do zakresu DW',
+    );
     const saved = await readBack();
-    assert.equal(saved[TARGET_ID]?.headers?.cc, 'Trzeci', 'UDW zapisane trwale jako DW');
+    assert.equal(saved[TARGET_ID]?.headers?.bcc, 'Trzeci', 'UDW zapisane trwale jako UDW');
+    assert.equal(saved[TARGET_ID]?.headers?.cc, null, 'DW pozostaje puste po pelnym odczycie');
     assert.equal(h.f.sent.filter((command) => command === 'przeczytaj list 3').length, 1);
     assert.ok(!h.f.sent.some((command) => command === 'napisz list'), 'prefill nie wysyla listu');
   } finally {

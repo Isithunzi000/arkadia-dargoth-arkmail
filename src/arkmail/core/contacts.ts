@@ -161,7 +161,7 @@ function archiveToLetterLike(l: ArchiveLetter, currentCharacter: string | null):
   const current = currentCharacter?.trim().toLowerCase() || null;
   const seen = new Set<string>();
   const parties: string[] = [];
-  for (const name of [content.from, content.to, content.cc ?? ''].flatMap(splitParty)) {
+  for (const name of [content.from, content.to, content.cc ?? '', content.bcc ?? ''].flatMap(splitParty)) {
     const key = name.toLowerCase();
     if (key === current || seen.has(key)) continue;
     seen.add(key);

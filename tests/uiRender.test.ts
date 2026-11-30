@@ -95,7 +95,7 @@ test('render: czytanie listu na waskim bez aktywnej zakladki na pasku', () => {
   // 'Zamknij list'.
   const s = new MailUiStore();
   s.openLetter('odebrane', {
-    number: 1, from: 'A', subject: 'X', to: 'B', cc: null, date: null, body: ['t'],
+    number: 1, from: 'A', subject: 'X', to: 'B', cc: null, bcc: null, date: null, body: ['t'],
   });
   const { container, off } = mount(s);
   assert.equal(s.state.tab, 'list');
@@ -409,7 +409,7 @@ test('render: widok listu ma Usun i Przekaz z polem adresata', () => {
   const source = entry({ number: 3 });
   s.openLetter(
     'odebrane',
-    { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, date: null, body: ['czesc'] },
+    { number: 3, from: 'Foo', subject: 'Perly', to: 'Gracz', cc: null, bcc: null, date: null, body: ['czesc'] },
     source,
   );
   // Fala 14e: Usun z dwuklikowym potwierdzeniem - pierwszy klik uzbraja.
@@ -546,6 +546,7 @@ test('render: naglowek listu z wyroznionym tematem i wierszem meta', () => {
     subject: 'Perly',
     to: 'Gracz',
     cc: null,
+    bcc: null,
     date: 'Nd, 22 VIII 1999, 01:15:04',
     body: ['czesc'],
   });

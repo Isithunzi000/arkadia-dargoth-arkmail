@@ -43,7 +43,7 @@ const q = (c: unknown, sel: string): HTMLInputElement | null =>
   (c as { querySelector(s: string): unknown }).querySelector(sel) as HTMLInputElement | null;
 
 function letter(n: number): LetterContent {
-  return { number: n, from: 'Foo', subject: `T${n}`, to: 'Gracz', cc: null, date: null, body: ['tresc'] };
+  return { number: n, from: 'Foo', subject: `T${n}`, to: 'Gracz', cc: null, bcc: null, date: null, body: ['tresc'] };
 }
 
 function withBox(s: MailUiStore): MailUiStore {
