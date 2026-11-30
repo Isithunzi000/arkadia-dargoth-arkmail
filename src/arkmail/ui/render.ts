@@ -188,6 +188,12 @@ export interface MailUiHandlers {
    */
   onClearAliases?(): void;
   /**
+   * Lokalne usuniecie jednego aliasu z lustra (krok 6): odfiltrowuje
+   * dokladnie przekazana nazwe, zapisuje lustro, przelicza kontakty.
+   * Bez komend do gry; ponowny import moze przywrocic wpis. Opcjonalny.
+   */
+  onDeleteAlias?(name: string): void;
+  /**
    * Czyszczenie calej ksiazki adresowej (zgloszenie 2026-11-05):
    * imiona + grupy + aliasy lokalnie; serwer nietkniety. Opcjonalny.
    */
@@ -2686,7 +2692,7 @@ const filterClearClass = (viewClass?: string): string =>
     const aliasNote = doc.createElement('div');
     aliasNote.className = 'arkmail-dim';
     aliasNote.textContent =
-      'Aliasy pocztowe z gry sa w ArkMailu tylko do odczytu. Sa zapisane lokalnie jako lustro, ale nie trafiaja do eksportu JSON. Aliasy edytujesz i usuwasz w grze.';
+      'Aliasy pocztowe z gry sa w ArkMailu tylko do odczytu. Sa zapisane lokalnie jako lustro, ale nie trafiaja do eksportu JSON. Pojedynczy alias mozesz usunac lokalnie przyciskiem Usun; edycja i usuwanie na serwerze odbywaja sie w grze. Ponowny import przywraca aliasy istniejace nadal w grze.';
     aliasSec.appendChild(aliasNote);
     if (state.importedAliases.length === 0) {
       aliasSec.appendChild(dim('Brak zapisanych aliasow. Pobierz je z gry przyciskiem Importuj aliasy pocztowe.'));
@@ -2698,16 +2704,34 @@ const filterClearClass = (viewClass?: string): string =>
         text.className = 'arkmail-book-alias-text';
         text.textContent = `${alias.name} -> ${alias.targets.join(', ')}`;
         row.appendChild(text);
-        // Zgloszenie 2026-11-05: pisanie do aliasu jednym klikiem.
-        // Serwer sam rozwija aliasy przy wysylce, wiec na linie idzie
-        // sama nazwa aliasu (jak w polu adresata).
+        // Krok 6: akcje w jednym kontenerze - pisanie (zgloszenie
+        // 2026-11-05) i lokalne usuniecie wpisu z lustra. Serwer sam
+        // rozwija aliasy przy wysylce, wiec na linie idzie sama nazwa
+        // aliasu (jak w polu adresata). Usun dotyka wylacznie lokalnego
+        // lustra; nazwa przechodzi z domkniecia wiersza, nie z etykiety.
+        const actions = doc.createElement('div');
+        actions.className = 'arkmail-book-alias-actions';
         const write = doc.createElement('button');
         write.className = 'arkmail-book-write popup-btn popup-btn--control';
         write.setAttribute('data-alias-write', '');
         write.textContent = 'Napisz';
         write.setAttribute('title', `Otwiera zakladke Napisz list z adresem: ${alias.name}.`);
         write.addEventListener('click', () => writeTo(alias.name));
-        row.appendChild(write);
+        actions.appendChild(write);
+        const del = doc.createElement('button');
+        del.className = 'popup-btn popup-btn--control popup-btn--danger popup-btn--ghost';
+        del.setAttribute('data-alias-delete', '');
+        del.setAttribute('data-alias-name', alias.name);
+        del.textContent = 'Usun';
+        del.setAttribute(
+          'title',
+          `Usuwa alias lokalnie z lustra ArkMaila: ${alias.name}. Imiona odbiorcow zostaja w ksiazce. Na serwerze nic nie znika; ponowny import moze przywrocic alias.`,
+        );
+        guardDeleteButton(del, () => handlers.onDeleteAlias?.(alias.name), {
+          armedLabel: 'Na pewno usunac?',
+        });
+        actions.appendChild(del);
+        row.appendChild(actions);
         aliasSec.appendChild(row);
       }
     }
@@ -2719,7 +2743,7 @@ const filterClearClass = (viewClass?: string): string =>
     importAliases.textContent = 'Importuj aliasy pocztowe';
     importAliases.setAttribute(
       'title',
-      'Pobiera z gry aliasy pocztowe i dopisuje ich odbiorcow do ksiazki. W ArkMailu aliasy sa tylko do odczytu; edytujesz i usuwasz je w grze. Rozwija je serwer.',
+      'Pobiera z gry aliasy pocztowe i dopisuje ich odbiorcow do ksiazki. Ponowny import przywraca rowniez aliasy usuniete lokalnie. Rozwija je serwer.',
     );
     importAliases.addEventListener('click', () => handlers.onImportAliases?.());
     importRow.appendChild(importAliases);

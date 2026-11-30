@@ -202,6 +202,10 @@ export async function startHarness(
     autoRefreshEnabled?: boolean;
     indexMeta?: Partial<Record<MailBox, string>>;
     archiveGaps?: Partial<Record<MailBox, string[]>>;
+    // Krok 6: lokalne usuwanie aliasu - prologi ksiazki adresowej.
+    aliases?: { name: string; targets: string[] }[];
+    peopleBook?: string[];
+    groups?: { name: string; members: string[] }[];
     // Fala 27: true = pominac domyslne uzbrojenie bramy po init
     // (symulacja install/enable pluginu W GRZE - sygnaly obecnosci
     // przeminely, zanim plugin zdazyl sie zaladowac).
@@ -225,7 +229,7 @@ export async function startHarness(
       disconnect(): void {}
     };
   }
-  if (options.archive || options.notifyEnabled !== undefined || options.autoRefreshEnabled !== undefined || options.indexMeta || options.archiveGaps) {
+  if (options.archive || options.notifyEnabled !== undefined || options.autoRefreshEnabled !== undefined || options.indexMeta || options.archiveGaps || options.aliases || options.peopleBook || options.groups) {
     const seed = new IndexedDbStorageDriver(globalThis.indexedDB);
     if (options.archive) {
       await seed.putLetters(
@@ -244,6 +248,15 @@ export async function startHarness(
     }
     if (options.archiveGaps) {
       await seed.put('arkmail.foo.luki-archiwum', JSON.stringify(options.archiveGaps));
+    }
+    if (options.aliases) {
+      await seed.put('arkmail.foo.aliasy-importowane', JSON.stringify(options.aliases));
+    }
+    if (options.peopleBook) {
+      await seed.put('arkmail.foo.osoby', JSON.stringify(options.peopleBook));
+    }
+    if (options.groups) {
+      await seed.put('arkmail.foo.grupy-kontaktow', JSON.stringify(options.groups));
     }
     await seed.close();
   }

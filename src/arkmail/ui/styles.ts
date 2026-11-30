@@ -445,9 +445,22 @@ export const STYLES = `
   max-width: 100%;
 }
 .arkmail-book-alias-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.arkmail-book-alias > button { flex: 0 0 auto; width: auto; max-width: 100%; }
-.arkmail-root:not(.arkmail-wide) .arkmail-book-alias { flex-direction: column; align-items: stretch; }
-.arkmail-root:not(.arkmail-wide) .arkmail-book-alias > button { align-self: flex-start; }
+/* Krok 6: kontener akcji (Napisz/Usun) - naturalna szerokosc,
+ * zawijanie i odstepy ze skali; bez wlasnych kolorow i bez sztywnej
+ * szerokosci. W waskim widoku wiersz staje kolumna, ale przyciski
+ * zostaja obok siebie (kontener zawija), nie rozciagaja sie. */
+.arkmail-book-alias-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: calc(4px * var(--window-font-scale, 1));
+}
+.arkmail-book-alias-actions > button { flex: 0 0 auto; width: auto; max-width: 100%; }
+.arkmail-root:not(.arkmail-wide) .arkmail-book-alias { flex-direction: column; align-items: flex-start; }
+.arkmail-root:not(.arkmail-wide) .arkmail-book-alias-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
 .arkmail-alias-import { margin-top: calc(12px * var(--window-font-scale, 1)); }
 
 .arkmail-group {

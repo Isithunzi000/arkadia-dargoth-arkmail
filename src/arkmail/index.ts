@@ -2718,6 +2718,23 @@ export async function init(api: PluginApi) {
       rebuildContacts();
       notify(api, "Wyczyszczono lokalne lustro aliasow. Aliasy na serwerze zostaly bez zmian.", { level: "success" });
     },
+    // Krok 6: lokalne usuniecie jednego aliasu z lustra. Dokladne
+    // dopasowanie nazwy (cleanAliases deduplikuje dokladnie, wiec
+    // filtr tez jest dokladny); brak zmiany liczby wpisow = no-op bez
+    // zapisu i bez komunikatu. Imiona i grupy zostaja nietkniete.
+    onDeleteAlias: (name) => {
+      const aliases = ui.state.importedAliases;
+      const remaining = aliases.filter((a) => a.name !== name);
+      if (remaining.length === aliases.length) return;
+      saveImportedAliases(storage, remaining);
+      ui.setImportedAliases(remaining);
+      rebuildContacts();
+      notify(
+        api,
+        `Usunieto alias lokalnie: ${name}. Imiona jego odbiorcow zostaja w ksiazce adresowej. Na serwerze Arkadii alias zostaje bez zmian. Ponowny import moze przywrocic alias.`,
+        { level: "success" },
+      );
+    },
     // Zgloszenie 2026-11-05: wyczyszczenie calej ksiazki adresowej
     // (imiona + grupy + aliasy) z guardem dwukliku w pigulce
     // "Import-Eksport". Kasuje wylacznie lokalny storage; na serwerze

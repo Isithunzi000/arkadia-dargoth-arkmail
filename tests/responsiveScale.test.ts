@@ -141,3 +141,12 @@ test('skala: karty Archiwum nie wykraczaja poza waski panel', () => {
     'skalowany minimalny tor nie moze przekroczyc szerokosci kontenera',
   );
 });
+
+test('skala: akcje aliasu zostaja obok siebie i zawijaja ze skala', () => {
+  const actions = body(/^\.arkmail-book-alias-actions(?![\w-])/);
+  assert.match(actions, /flex-wrap:\s*wrap/, 'zawijanie zamiast ucinania');
+  assert.match(actions, /gap:\s*calc\(4px \* var\(--window-font-scale, 1\)\)/, 'odstep skaluje sie z czcionka');
+  assert.doesNotMatch(actions, /width:\s*100%/, 'nie rozciaga sie na caly wiersz');
+  const narrow = body(/^\.arkmail-root:not\(\.arkmail-wide\) \.arkmail-book-alias-actions(?![\w-])/);
+  assert.match(narrow, /justify-content:\s*flex-start/, 'waski widok trzyma akcje od lewej, obok siebie');
+});

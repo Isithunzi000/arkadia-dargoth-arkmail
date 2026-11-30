@@ -51,7 +51,11 @@ function exactNotice(f: FakeApi, text: string): Notice | undefined {
     .find((entry) => entry.text === text);
 }
 
-async function startCaptured(): Promise<{
+async function startCaptured(seed: {
+  aliases?: { name: string; targets: string[] }[];
+  peopleBook?: string[];
+  groups?: { name: string; members: string[] }[];
+} = {}): Promise<{
   h: Harness;
   handlers: MailUiHandlers;
   store: MailUiStore;
@@ -68,7 +72,7 @@ async function startCaptured(): Promise<{
     store = currentStore;
     return originalMount(container, currentStore, currentHandlers);
   };
-  const h = await startHarness();
+  const h = await startHarness(seed);
   assert.ok(handlers && store, 'przechwycono prawdziwe handlery i store');
   return {
     h,
@@ -106,7 +110,7 @@ test('etap 11 S1-S4 S11 S15: aliasy i podzakladki maja jednoznaczne teksty', () 
   const section = root.querySelector('[data-book-aliases]') as HTMLElement;
   assert.equal(
     section.querySelector('.arkmail-dim')?.textContent,
-    'Aliasy pocztowe z gry sa w ArkMailu tylko do odczytu. Sa zapisane lokalnie jako lustro, ale nie trafiaja do eksportu JSON. Aliasy edytujesz i usuwasz w grze.',
+    'Aliasy pocztowe z gry sa w ArkMailu tylko do odczytu. Sa zapisane lokalnie jako lustro, ale nie trafiaja do eksportu JSON. Pojedynczy alias mozesz usunac lokalnie przyciskiem Usun; edycja i usuwanie na serwerze odbywaja sie w grze. Ponowny import przywraca aliasy istniejace nadal w grze.',
   );
   assert.match(
     section.textContent ?? '',
@@ -114,7 +118,7 @@ test('etap 11 S1-S4 S11 S15: aliasy i podzakladki maja jednoznaczne teksty', () 
   );
   assert.equal(
     root.querySelector('[data-import="aliasy"]')?.getAttribute('title'),
-    'Pobiera z gry aliasy pocztowe i dopisuje ich odbiorcow do ksiazki. W ArkMailu aliasy sa tylko do odczytu; edytujesz i usuwasz je w grze. Rozwija je serwer.',
+    'Pobiera z gry aliasy pocztowe i dopisuje ich odbiorcow do ksiazki. Ponowny import przywraca rowniez aliasy usuniete lokalnie. Rozwija je serwer.',
   );
   const clear = root.querySelector('[data-aliases-clear]') as HTMLButtonElement;
   assert.equal(clear.textContent, 'Wyczysc zapisane aliasy');
@@ -223,6 +227,36 @@ test('etap 11 S7: import aliasow podaje liczbe aliasow i dopisanych osob', async
       () => exactNotice(h.f, 'Zaimportowano aliasy. Liczba aliasow: 1. Liczba osob dopisanych do ksiazki: 1.') !== undefined,
       'podsumowanie importu aliasow',
     );
+  } finally {
+    await restore();
+  }
+});
+
+test('etap 11: usuwanie pojedynczego aliasu opisuje lokalny zakres i skutki', async () => {
+  const { h, handlers, store, restore } = await startCaptured({
+    aliases: [
+      { name: 'zgromadzenie', targets: ['Fred'] },
+      { name: 'gildia', targets: ['Grault'] },
+    ],
+    peopleBook: ['Fred', 'Grault'],
+  });
+  try {
+    handlers.onDeleteAlias?.('zgromadzenie');
+    assert.equal(
+      exactNotice(
+        h.f,
+        'Usunieto alias lokalnie: zgromadzenie. Imiona jego odbiorcow zostaja w ksiazce adresowej. Na serwerze Arkadii alias zostaje bez zmian. Ponowny import moze przywrocic alias.',
+      )?.level,
+      'success',
+    );
+    assert.deepEqual(
+      store.state.importedAliases.map((a) => a.name),
+      ['gildia'],
+    );
+    // Brakujaca nazwa: bez zapisu i bez komunikatu.
+    const shownBefore = h.f.shown.length;
+    handlers.onDeleteAlias?.('nieistnieje');
+    assert.equal(h.f.shown.length, shownBefore, 'no-op bez falszywego sukcesu');
   } finally {
     await restore();
   }

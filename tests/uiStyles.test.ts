@@ -216,6 +216,28 @@ test('style: wiersze ksiazki i heady grup maja uklad flex', () => {
   assert.match(head!, /flex-wrap:\s*wrap/, 'zawijanie w waskim oknie');
 });
 
+// Krok 6: kontener akcji aliasu (Napisz/Usun) trzyma naturalna
+// szerokosc, zawija rzad i odstepy ze skali - bez wlasnych kolorow
+// i bez sztywnej szerokosci przyciskow.
+test('style: akcje aliasu zawijaja sie naturalnie przy obu szerokosciach', () => {
+  const actions = ruleBody(/\.arkmail-book-alias-actions\b/);
+  assert.ok(actions, 'regula .arkmail-book-alias-actions istnieje');
+  assert.match(actions!, /display:\s*flex/, 'flexbox w kontenerze akcji');
+  assert.match(actions!, /flex-wrap:\s*wrap/, 'przyciski przechodza do kolejnego rzedu');
+  assert.match(actions!, /gap:\s*calc\(\d+px \* var\(--window-font-scale, 1\)\)/, 'odstep ze skali');
+  assert.match(actions!, /flex:\s*0 0 auto/, 'naturalna szerokosc kontenera');
+  assert.doesNotMatch(actions!, /width:\s*100%/, 'kontener nie rozciaga sie na caly wiersz');
+
+  const narrow = ruleBody(/\.arkmail-root:not\(\.arkmail-wide\) \.arkmail-book-alias-actions\b/);
+  assert.ok(narrow, 'regula waska istnieje');
+  assert.match(narrow!, /flex-wrap:\s*wrap/, 'waski widok zostaje z zawijaniem');
+  assert.doesNotMatch(narrow!, /align-items:\s*stretch/, 'bez rozciagania na cala szerokosc');
+
+  const narrowAlias = ruleBody(/\.arkmail-root:not\(\.arkmail-wide\) \.arkmail-book-alias\b/);
+  assert.ok(narrowAlias, 'regula waskiego wiersza aliasu istnieje');
+  assert.doesNotMatch(narrowAlias!, /align-items:\s*stretch/, 'waski wiersz nie rozciaga akcji');
+});
+
 /* --- F5: tokeny systemu projektowego (hover, disabled, dividery, mini, focus) --- */
 
 test('style F5: natywne hovery bez konkurencyjnych regul pluginu', () => {
@@ -385,7 +407,8 @@ test('uklad CSS: alias lamie tekst, a waski widok przenosi akcje nizej', () => {
   assert.ok(text, 'tekst aliasu jest osobnym elementem');
   assert.match(text!, /min-width:\s*0/);
   assert.match(text!, /overflow-wrap:\s*anywhere/);
-  const button = ruleBody(/\.arkmail-book-alias\s*>\s*button\s*/);
+  // Krok 6: przyciski mieszkaja w kontenerze .arkmail-book-alias-actions.
+  const button = ruleBody(/\.arkmail-book-alias-actions\s*>\s*button\s*/);
   assert.match(button!, /flex:\s*0\s+0\s+auto/);
   assert.match(button!, /width:\s*auto/);
   const narrow = ruleBody(/\.arkmail-root:not\(\.arkmail-wide\)\s+\.arkmail-book-alias\s*/);

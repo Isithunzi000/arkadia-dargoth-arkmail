@@ -24,6 +24,7 @@ interface Calls {
   clearAliases: number;
   clearBook: number;
   addAll: number;
+  deleteAlias: string[];
 }
 
 function contact(name: string): Contact {
@@ -32,7 +33,7 @@ function contact(name: string): Contact {
 
 function mount(store: MailUiStore) {
   const container = document.createElement('div');
-  const calls: Calls = { clearAliases: 0, clearBook: 0, addAll: 0 };
+  const calls: Calls = { clearAliases: 0, clearBook: 0, addAll: 0, deleteAlias: [] };
   mountMailUi(container as unknown as HTMLElement, store, {
     onOpenLetter: () => {},
     onSendCompose: () => {},
@@ -46,6 +47,9 @@ function mount(store: MailUiStore) {
     onForwardLetter: () => {},
     onClearAliases: () => {
       calls.clearAliases += 1;
+    },
+    onDeleteAlias: (name: string) => {
+      calls.deleteAlias.push(name);
     },
     onClearAddressBook: () => {
       calls.clearBook += 1;
@@ -186,4 +190,71 @@ test('kontakty: Dopisz wszystkie osoby z listow - tylko gdy baza istnieje', () =
     'z baza aktywny');
   click(btn);
   assert.equal(calls.addAll, 1, 'jedno klikniecie dopisuje (operacja doklejajaca)');
+});
+
+test('kontakty: kazdy alias ma Usun z klasami danger i lokalnym zakresem; guard przekazuje nazwe raz', () => {
+  const s = new MailUiStore({
+    tab: 'kontakty',
+    importedAliases: [
+      { name: 'zgromadzenie', targets: ['Fred'] },
+      { name: 'gildia', targets: ['Grault', 'Fred'] },
+    ],
+  });
+  const { container, calls } = mount(s);
+  switchSub(container, 'Aliasy pocztowe');
+  const del = qa(container, '[data-alias-delete]');
+  assert.equal(del.length, 2, 'dwa aliasy = dwa klawisze Usun');
+  for (const btn of del) {
+    const cls = classesOf(btn);
+    for (const required of ['popup-btn', 'popup-btn--control', 'popup-btn--danger', 'popup-btn--ghost']) {
+      assert.ok(cls.includes(required), `klasa ${required} przy ${(btn as { getAttribute(n: string): string | null }).getAttribute('data-alias-name')}`);
+    }
+  }
+  const first = del[0] as { getAttribute(n: string): string | null };
+  assert.match(first.getAttribute('title') ?? '', /zgromadzenie/, 'title wskazuje alias');
+  assert.match(first.getAttribute('title') ?? '', /lokalnie/i, 'title wskazuje lokalny zakres');
+  assert.equal(first.getAttribute('aria-label'), first.getAttribute('title'),
+    'aria-label spelnia etykiete title');
+  // Kontener akcji trzyma Napisz i Usun razem, obok tekstu.
+  const actions = qa(container, '.arkmail-book-alias-actions');
+  assert.equal(actions.length, 2, 'kontener akcji przy kazdym aliasie');
+  for (const box of actions) {
+    assert.equal(qa(box as Root, 'button').length, 2, 'Napisz i Usun obok siebie');
+  }
+  assert.equal(qa(container, '[data-alias-write]').length, 2, 'Napisz bez zmian');
+  // Guard: pierwszy klik uzbraja, drugi przekazuje dokladna nazwe raz.
+  click(first);
+  assert.equal(calls.deleteAlias.length, 0, 'pierwszy klik tylko uzbraja');
+  assert.ok(q(container, '[data-alias-delete][data-armed="1"]'), 'stan uzbrojenia widoczny');
+  click(q(container, '[data-alias-delete][data-armed="1"]'));
+  assert.deepEqual(calls.deleteAlias, ['zgromadzenie'], 'dokladna nazwa dokladnie raz');
+  click(first);
+  click(q(container, '[data-alias-delete][data-armed="1"]'));
+  assert.deepEqual(calls.deleteAlias, ['zgromadzenie', 'zgromadzenie'],
+    'kolejny cykl guardu znow wymaga dwoch klikow');
+  // Drugi wiersz przekazuje wlasna nazwe (domkniecie, nie tekst klawisza).
+  const second = del[1] as { getAttribute(n: string): string | null; click(): void };
+  second.click();
+  click(q(container, '[data-alias-delete][data-armed="1"]'));
+  assert.deepEqual(calls.deleteAlias, ['zgromadzenie', 'zgromadzenie', 'gildia'],
+    'kazdy wiersz usuwa wlasny alias');
+});
+
+test('kontakty: Usun rozroznia nazwy rozniace sie wielkoscia liter', () => {
+  const s = new MailUiStore({
+    tab: 'kontakty',
+    importedAliases: [
+      { name: 'Zgromadzenie', targets: ['Fred'] },
+      { name: 'zgromadzenie', targets: ['Grault'] },
+    ],
+  });
+  const { container } = mount(s);
+  switchSub(container, 'Aliasy pocztowe');
+  const del = qa(container, '[data-alias-delete]');
+  assert.equal(del.length, 2, 'dwa wpisy jako dwa wiersze');
+  const t0 = (del[0] as { getAttribute(n: string): string | null }).getAttribute('title') ?? '';
+  const t1 = (del[1] as { getAttribute(n: string): string | null }).getAttribute('title') ?? '';
+  assert.match(t0, /Zgromadzenie/);
+  assert.match(t1, /zgromadzenie/);
+  assert.notEqual(t0, t1, 'etykiety rozrozniaja wielkosc liter');
 });

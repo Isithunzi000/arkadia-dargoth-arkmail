@@ -264,7 +264,7 @@ test('aliasy: sekcja read-only z nota', () => {
   assert.ok(section, 'sekcja aliasow istnieje w pigulce Aliasy pocztowe');
   assert.ok(
     text(section).includes(
-      'Aliasy pocztowe z gry sa w ArkMailu tylko do odczytu. Sa zapisane lokalnie jako lustro, ale nie trafiaja do eksportu JSON. Aliasy edytujesz i usuwasz w grze.',
+      'Aliasy pocztowe z gry sa w ArkMailu tylko do odczytu. Sa zapisane lokalnie jako lustro, ale nie trafiaja do eksportu JSON. Pojedynczy alias mozesz usunac lokalnie przyciskiem Usun; edycja i usuwanie na serwerze odbywaja sie w grze. Ponowny import przywraca aliasy istniejace nadal w grze.',
     ),
   );
   assert.ok(text(section).includes('zgromadzenie'), 'nazwa aliasu widoczna');
