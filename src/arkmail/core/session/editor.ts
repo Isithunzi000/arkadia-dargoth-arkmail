@@ -37,6 +37,16 @@ type Stage = 'adresat' | 'temat' | 'dw' | 'tresc' | 'tresc-wyslana';
 /** Krotkie oczekiwanie na "Zaniechane." i zwykly prompt po naszym ~q. */
 const EDITOR_CLOSE_GRACE_MS = 400;
 
+/**
+ * Serwer zamyka edytor po porzuceniu (~q gracza) albo po pustej tresci
+ * (** bez linii): "Zaniechane." lub "Zaniechane. Brak tekstu.". Obie
+ * formy koncza compose wynikiem zaniechany - pusty edytor jest juz
+ * zamkniety, wiec dodatkowe ~q poszloby do zwyklego trybu gry.
+ */
+function isEditorAbandoned(text: string): boolean {
+  return text === 'Zaniechane.' || text === 'Zaniechane. Brak tekstu.';
+}
+
 export class EditorSession {
   constructor(
     private readonly transport: Transport,
@@ -172,7 +182,7 @@ export class EditorSession {
           // Po timeoutcie sukces wysylki ani sam prompt nie rozstrzygaja
           // zamkniecia. Potwierdzeniem jest dopiero zwykly prompt otrzymany
           // po "Zaniechane."; wczesniejszy prompt nie zostaje zapamietany.
-          if (line.text === 'Zaniechane.') {
+          if (isEditorAbandoned(line.text)) {
             editorAbandoned = true;
             return;
           }
@@ -184,8 +194,9 @@ export class EditorSession {
 
         // Fala UI-2 krok 5: gracz przerywa compose w grze klawiszem ~q -
         // serwer odpowiada "Zaniechane.". Konczymy od razu, bez czekania
-        // na watchdog-timeout i bez ogolnego bledu wysylki.
-        if (line.text === 'Zaniechane.') {
+        // na watchdog-timeout i bez ogolnego bledu wysylki. Pusta tresc
+        // daje "Zaniechane. Brak tekstu." - edytor zamkniety, ta sama sciezka.
+        if (isEditorAbandoned(line.text)) {
           finish({ result: 'zaniechany' });
           return;
         }
