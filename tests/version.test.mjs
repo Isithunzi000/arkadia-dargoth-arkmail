@@ -22,8 +22,8 @@ function metaVersion() {
   return m[1];
 }
 
-test('wydanie: przygotowany numer wersji to 1.30.26', () => {
-  assert.equal(metaVersion(), '1.30.26');
+test('wydanie: przygotowany numer wersji to 1.30.27', () => {
+  assert.equal(metaVersion(), '1.30.27');
 });
 
 function zipName(version) {
@@ -117,61 +117,6 @@ test('dokumentacja: pomoc edytora zawiera komplet komend i wariant pustego porzu
   assert.match(protocol, /nie wysyla samodzielnie pozostalych komend\s+edytora/);
 });
 
-test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
-  const plan = fs.readFileSync(path.join(REPO, 'docs/PLAN-WDROZENIA-POPRAWEK.md'), 'utf8');
-  for (const section of [
-    '## 1. Filtry',
-    '## 2. Diagnostyka',
-    '## 3. Edytor i protokol',
-    '### 3.1 Porzucenie pustego edytora',
-    '### 3.2 Lamane naglowki listu',
-    '### 3.3 UDW przy tworzeniu listu',
-    '## 4. Lokalne usuwanie jednego aliasu',
-    '## 5. Plan wdrozenia',
-    '## 6. Kryteria zakonczenia',
-  ]) {
-    assert.ok(plan.includes(section), `PLAN-WDROZENIA-POPRAWEK.md: brak sekcji ${section}`);
-  }
-  for (const finding of [
-    'searchDraft', 'deletionDraft', 'DiagnosticsLog',
-    'ArchiveDownloadDiagnostic', 'WaitDiagnostic',
-    'Zaniechane. Brak tekstu.', '~udw', 'Imie dodane do listy UDW.',
-    'Usunac ten dokument',
-    'lastHeaderField', 'letterContinuationPattern', 'parseLetterHeaderLine',
-    'PagerSession', 'splitRecipients', 'knownRecipientNames',
-    'composeDraft', 'ComposeValidationInput', 'udw?: string',
-    'Imiona dodane do listy UDW.', 'surowa wartosc UDW',
-    'nie dzielic pola UDW na osobne komendy',
-    'nie moze wyprzedzic potwierdzenia UDW',
-    'onDeleteAlias', 'saveImportedAliases', 'rebuildContacts',
-    'PEOPLE_KEY', 'mailAlias', 'guardDeleteButton', 'data-alias-delete',
-    'tombstone', 'onClearAliases',
-  ]) {
-    assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
-  }
-});
-
-test('dokumentacja: plan zamyka braki transakcji, magazynu i wydania', () => {
-  const plan = fs.readFileSync(path.join(REPO, 'docs/PLAN-WDROZENIA-POPRAWEK.md'), 'utf8');
-  for (const finding of [
-    'przed zmiana `activeBox`', 'bez ukrytego kolejkowania',
-    'rewizji kontekstu', 'generacji polaczenia i magazynu',
-    'Pozny blad', 'filterVisibleArchive()', 'filterLetters()',
-    'onExportLetter', 'validArchiveHeaders()',
-    'nie wolno zapisac z powrotem',
-    'co najmniej jedno niepuste pole sposrod `adresat`, `dw` i `udw`',
-    'samo `bcc`', 'composeClearSeq', '`flush()`',
-    'linia zlozona wylacznie z bialych znakow', '`jumpTo()`',
-    'Nie dodawac nowych zdarzen ani pol diagnostycznych',
-    '`build/arkmail/index.ts`', 'katalogu tymczasowym',
-    'Historycznych ZIP', 'scripts/build.js', 'scripts/make_release_zip.py',
-    'scripts/release.mjs', 'tests/releaseLayout.test.mjs',
-    'przed utworzeniem tagu',
-  ]) {
-    assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
-  }
-});
-
 test('dokumentacja: perspektywy kopii i pola UDW sa rozdzielone', () => {
   const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
   for (const finding of [
@@ -184,16 +129,6 @@ test('dokumentacja: perspektywy kopii i pola UDW sa rozdzielone', () => {
     'nie wolno rekonstruowac pierwotnego UDW',
   ]) {
     assert.ok(protocol.includes(finding), `PROTOCOL.md: brak ustalenia ${finding}`);
-  }
-
-  const plan = fs.readFileSync(path.join(REPO, 'docs/PLAN-WDROZENIA-POPRAWEK.md'), 'utf8');
-  for (const finding of [
-    'LetterContent', 'bcc: string | null', 'ArchiveHeaders',
-    'bcc?: string | null', 'ReplyAllPrefill', 'widok nadawcy',
-    'widok odbiorcy', 'UDW nie moze zasilic pola dw/cc',
-    'nie wolno rekonstruowac pierwotnego UDW', 'starych scalonych rekordow',
-  ]) {
-    assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
   }
 });
 

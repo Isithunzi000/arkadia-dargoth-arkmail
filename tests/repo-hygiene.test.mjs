@@ -89,9 +89,8 @@ test('higiena: straznik lapie formy odmienione', () => {
 
 test('higiena: docs nie zawiera historycznych raportow ani planow wersji', () => {
   const files = fs.readdirSync(path.join(REPO, 'docs')).sort();
-  const activePlan = 'PLAN-WDROZENIA-POPRAWEK.md';
   const legacyPattern = /^(?:ANALIZA|NAPRAWA|PLAN|WYNIK|DIAGNOSTYKA)(?:-|$)/i;
-  const legacy = files.filter((file) => file !== activePlan && legacyPattern.test(file));
+  const legacy = files.filter((file) => legacyPattern.test(file));
   assert.deepEqual(legacy, [], `Historyczne dokumenty: ${legacy.join(', ')}`);
   assert.ok(legacyPattern.test('PLAN-HISTORYCZNY.md'), 'kontrola nadal ma rozpoznawac inne plany');
 });
