@@ -332,6 +332,7 @@ test('T13: kazde pole compose ma unikalny identyfikator i powiazany label', () =
       ['adresat', 'Adresat'],
       ['temat', 'Temat'],
       ['dw', 'DW (opcjonalnie)'],
+      ['udw', 'UDW (opcjonalnie)'],
       ['szablon', 'Szablon'],
       ['szerokosc', 'Szerokosc linii (20-120)'],
       ['tresc', 'Tresc'],

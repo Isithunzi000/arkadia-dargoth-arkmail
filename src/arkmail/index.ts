@@ -2956,6 +2956,7 @@ export async function init(api: PluginApi) {
       const recipients = {
         adresat: expandLocalGroup(input.adresat, ui.state),
         dw: expandLocalGroup(input.dw, ui.state),
+        udw: expandLocalGroup(input.udw, ui.state),
       };
       // Fala UI-2 krok 5: advisory guard - imiona spoza bazy osob
       // wypisane w ostrzezeniu, wysylka NIE jest blokowana (serwer
@@ -2977,6 +2978,10 @@ export async function init(api: PluginApi) {
               adresat: recipients.adresat,
               temat: input.temat,
               dw: recipients.dw.trim() === "" ? undefined : recipients.dw,
+              // Sekcja 3.3: jedna surowa wartosc UDW - kolejnosc,
+              // powtorzenia, wielkosc liter i separatory bez zmian;
+              // deduplikacje wykonuje wylacznie serwer.
+              udw: recipients.udw.trim() === "" ? undefined : recipients.udw,
               linie: input.linie,
             });
             if (out.result === "wyslany") {

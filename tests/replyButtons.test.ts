@@ -354,6 +354,7 @@ test('ui: reply-all parsuje koncowy spojnik i przechodzi walidacje compose', () 
     adresat: field(container, 'adresat'),
     temat: 'Syntetyczny temat',
     dw: field(container, 'dw'),
+    udw: field(container, 'udw'),
     tresc: 'Syntetyczna tresc',
   };
   assert.deepEqual([input.adresat, input.dw], ['Foo, Bar, Baz', 'Qux, Quux']);

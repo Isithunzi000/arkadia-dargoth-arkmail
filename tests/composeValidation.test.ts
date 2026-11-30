@@ -307,39 +307,39 @@ test('handler: pomijanie formularza nie omija zadnej walidacji compose', async (
     h = await startHarness();
     assert.ok(captured, 'przechwycono prawdziwy handler z index.ts');
     const cases: Array<{
-      input: { adresat: string; temat: string; dw: string; tresc: string; linie: string[] };
+      input: { adresat: string; temat: string; dw: string; udw: string; tresc: string; linie: string[] };
       message: string;
     }> = [
       {
-        input: { adresat: '', temat: 'Perly', dw: '', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: '', temat: 'Perly', dw: '', tresc: 'czesc', linie: ['czesc'] },
         message: 'Podaj adresata.',
       },
       {
-        input: { adresat: 'Foo1', temat: 'Perly', dw: '', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: 'Foo1', temat: 'Perly', dw: '', tresc: 'czesc', linie: ['czesc'] },
         message: "Adresatow oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.",
       },
       {
-        input: { adresat: 'Foo\n', temat: 'Perly', dw: '', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: 'Foo\n', temat: 'Perly', dw: '', tresc: 'czesc', linie: ['czesc'] },
         message: "Adresatow oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.",
       },
       {
-        input: { adresat: 'Foo', temat: '', dw: '', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: 'Foo', temat: '', dw: '', tresc: 'czesc', linie: ['czesc'] },
         message: 'Podaj temat.',
       },
       {
-        input: { adresat: 'Foo', temat: 'Perly#raport', dw: '', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: 'Foo', temat: 'Perly#raport', dw: '', tresc: 'czesc', linie: ['czesc'] },
         message: 'Temat nie moze zawierac znakow ; ani #.',
       },
       {
-        input: { adresat: 'Foo', temat: 'Perly', dw: 'Bar,', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: 'Foo', temat: 'Perly', dw: 'Bar,', tresc: 'czesc', linie: ['czesc'] },
         message: "Adresatow DW oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.",
       },
       {
-        input: { adresat: 'Foo', temat: 'Perly', dw: 'Bar\n', tresc: 'czesc', linie: ['czesc'] },
+        input: { udw: '', adresat: 'Foo', temat: 'Perly', dw: 'Bar\n', tresc: 'czesc', linie: ['czesc'] },
         message: "Adresatow DW oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.",
       },
       {
-        input: { adresat: 'Foo', temat: 'Perly', dw: '', tresc: 'czesc;raport', linie: ['czesc;raport'] },
+        input: { udw: '', adresat: 'Foo', temat: 'Perly', dw: '', tresc: 'czesc;raport', linie: ['czesc;raport'] },
         message: 'Tresc nie moze zawierac znakow ; ani #.',
       },
       {
@@ -347,6 +347,7 @@ test('handler: pomijanie formularza nie omija zadnej walidacji compose', async (
           adresat: 'Foo',
           temat: 'Perly',
           dw: '',
+          udw: '',
           tresc: '  \n\t ',
           linie: [' +-----+ ', ' |     | ', ' +-----+ '],
         },

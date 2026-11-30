@@ -11,6 +11,8 @@ export interface ReplyAllLetter extends LetterContent {
 export interface ReplyAllPrefill {
   adresat: string;
   dw: string;
+  /** UDW (bcc zrodlowego listu) - osobne pole, nigdy nie promowane. */
+  udw: string;
 }
 
 export type ReplyAllScope = 'all' | 'to' | 'cc';
@@ -94,7 +96,7 @@ export function buildReplyAllResult(
       carbon.push(name);
     }
     if (carbon.length === 0) return empty(onlyCurrent);
-    return { kind: 'prefill', scope, prefill: { adresat: carbon.join(', '), dw: '' } };
+    return { kind: 'prefill', scope, prefill: { adresat: carbon.join(', '), dw: '', udw: '' } };
   }
 
   const primary: string[] = [];
@@ -122,16 +124,39 @@ export function buildReplyAllResult(
   add(letter.to, primary);
   add(letter.cc, carbon);
 
+  // Sekcja 3.3: bcc zrodlowego listu przechodzi do osobnego pola UDW.
+  // Serwer nie deduplikuje miedzy Do, DW i UDW (ta sama osoba moze
+  // pozostac w DW i UDW), wiec UDW nie uczestniczy w zbiorze seen
+  // zwyklych pol. Promocji do glownych adresatow dla UDW nie stosuje
+  // sie wcale: samo bcc ma dac wysylalny prefill.
+  const blind: string[] = [];
+  let currentBlind = false;
+  for (const name of parseReplyHeader(letter.bcc ?? '', known)) {
+    const key = name.trim().toLowerCase();
+    if (!key) continue;
+    if (key === current) {
+      currentBlind = true;
+      continue;
+    }
+    blind.push(name);
+  }
+
   if (scope === 'to') {
     if (primary.length === 0) return empty(currentPrimary);
-    return { kind: 'prefill', scope, prefill: { adresat: primary.join(', '), dw: '' } };
+    return { kind: 'prefill', scope, prefill: { adresat: primary.join(', '), dw: '', udw: '' } };
   }
   if (primary.length === 0 && carbon.length > 0) {
     primary.push(...carbon);
     carbon.length = 0;
   }
-  if (primary.length === 0) return empty(currentPrimary || currentCarbon);
-  return { kind: 'prefill', scope, prefill: { adresat: primary.join(', '), dw: carbon.join(', ') } };
+  if (primary.length === 0 && blind.length === 0) {
+    return empty(currentPrimary || currentCarbon || currentBlind);
+  }
+  return {
+    kind: 'prefill',
+    scope,
+    prefill: { adresat: primary.join(', '), dw: carbon.join(', '), udw: blind.join(', ') },
+  };
 }
 
 /** Poprzedni interfejs dla wywolan, ktore potrzebuja tylko gotowych pol. */

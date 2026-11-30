@@ -7,6 +7,8 @@ export interface ComposeValidationInput {
   adresat: string;
   temat: string;
   dw: string;
+  /** UDW (ukryte DW): te same lokalne reguly co DW, niezalezne pole. */
+  udw: string;
   tresc: string;
 }
 
@@ -32,14 +34,23 @@ function validRecipients(value: string, required: boolean): boolean {
 export function validateCompose(input: ComposeValidationInput): string | null {
   if (!/\S/.test(input.tresc)) return 'Brak tresci listu.';
   if (/[;#]/.test(input.tresc)) return 'Tresc nie moze zawierac znakow ; ani #.';
-  if (!input.adresat.trim()) return 'Podaj adresata.';
-  if (!validRecipients(input.adresat, true)) {
+  // Sekcja 3.3: co najmniej jedno niepuste pole sposrod adresat/dw/udw.
+  // Puste Do jest poprawne przy co najmniej jednym poprawnym DW albo UDW;
+  // zupelnie puste Do+DW+UDW nadal zwraca blad (dotychczasowy komunikat).
+  const hasAdresat = !!input.adresat.trim();
+  const hasDw = !!input.dw.trim();
+  const hasUdw = !!input.udw.trim();
+  if (!hasAdresat && !hasDw && !hasUdw) return 'Podaj adresata.';
+  if (hasAdresat && !validRecipients(input.adresat, true)) {
     return "Adresatow oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.";
   }
   if (!input.temat.trim()) return 'Podaj temat.';
   if (/[;#]/.test(input.temat)) return 'Temat nie moze zawierac znakow ; ani #.';
-  if (!validRecipients(input.dw, false)) {
+  if (hasDw && !validRecipients(input.dw, false)) {
     return "Adresatow DW oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.";
+  }
+  if (hasUdw && !validRecipients(input.udw, false)) {
+    return "Adresatow UDW oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.";
   }
   return null;
 }
@@ -91,12 +102,16 @@ export function splitRecipients(
  * ze serwer moze odrzucic te imiona ("Nie ma takiego adresata...").
  */
 export function unknownRecipients(
-  input: { adresat: string; dw: string },
+  input: { adresat: string; dw: string; udw?: string },
   known: ReadonlySet<string>,
 ): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const name of [...splitRecipients(input.adresat, known), ...splitRecipients(input.dw, known)]) {
+  for (const name of [
+    ...splitRecipients(input.adresat, known),
+    ...splitRecipients(input.dw, known),
+    ...splitRecipients(input.udw ?? '', known),
+  ]) {
     const key = name.toLowerCase();
     if (known.has(key) || seen.has(key)) continue;
     seen.add(key);

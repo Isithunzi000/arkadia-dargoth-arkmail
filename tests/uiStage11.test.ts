@@ -85,6 +85,7 @@ const SEND_INPUT = {
   adresat: 'Thud',
   temat: 'Temat',
   dw: '',
+  udw: '',
   tresc: 'czesc',
   linie: ['czesc'],
 };
@@ -146,7 +147,7 @@ test('etap 11 S3 S12 S13 S15: import i eksport opisuje dopisywanie bez usuwania'
 });
 
 test('etap 11 S16 S17 S22 S23: walidacja i kontrolki compose zachowuja kontrakt', () => {
-  const base = { adresat: 'Fred', temat: 'Temat', dw: '', tresc: 'Tresc' };
+  const base = { adresat: 'Fred', temat: 'Temat', dw: '', udw: '', tresc: 'Tresc' };
   assert.equal(
     validateCompose({ ...base, adresat: 'Fred i Grault' }),
     "Adresatow oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.",

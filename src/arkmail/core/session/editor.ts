@@ -11,6 +11,7 @@
 
 import {
   isEditorReady,
+  isUdwConfirmed,
   parseComposeEcho,
   parseComposeResult,
   parseEditorEcho,
@@ -25,6 +26,8 @@ export interface ComposeInput {
   adresat: string;
   temat: string;
   dw?: string;
+  /** Surowa wartosc UDW: jeden napis, bez lokalnego dzielenia. */
+  udw?: string;
   linie: string[];
 }
 
@@ -70,6 +73,11 @@ export class EditorSession {
       let editorAbandoned = false;
       let closeTimer: ReturnType<typeof setTimeout> | null = null;
       const dw = input.dw ?? '';
+      const udw = input.udw ?? '';
+      // Sekcja 3.3: puste UDW nie wysyla zadnej komendy i zachowuje
+      // dotychczasowa sekwencje bez zmian.
+      let udwSent = false;
+      let udwConfirmed = udw.trim() === '';
       let cancelUnsub: () => void = () => {};
       let transition: Promise<void> = Promise.resolve();
 
@@ -162,8 +170,20 @@ export class EditorSession {
         }
       };
 
+      /** Co najwyzej jedno ~udw, po gotowosci edytora, przed trescia. */
+      const maybeSendUdw = async (): Promise<void> => {
+        if (done || closingEditor || udwSent || udwConfirmed) return;
+        if (stage !== 'tresc' || !editorReady) return;
+        udwSent = true;
+        await sendLine(`~udw ${udw}`);
+      };
+
       const sendBody = async (): Promise<void> => {
         if (done || closingEditor || bodyStarted || stage !== 'tresc' || !editorReady) return;
+        // Tresc i ** dopiero po jednym potwierdzeniu UDW. Brak
+        // potwierdzenia, nieznana odpowiedz i rozpoznany blad
+        // zatrzymuja transakcje przed trescia (fail-closed).
+        if (!udwConfirmed) return;
         bodyStarted = true;
         stage = 'tresc-wyslana';
         for (const linia of input.linie) {
@@ -222,6 +242,15 @@ export class EditorSession {
 
         if (stage === 'tresc-wyslana') return;
 
+        // Potwierdzenie ~udw: dokladna odpowiedz w liczbie pojedynczej
+        // albo mnogiej (dopuszczalny echo numeracji wiersza). Potwierdzenie
+        // i powrot tego samego numeru wiersza nie sa trescia ani wysylka.
+        if (!udwConfirmed && udwSent && isUdwConfirmed(line.text)) {
+          udwConfirmed = true;
+          enqueue(sendBody);
+          return;
+        }
+
         if (isEditorReady(line.text)) editorReady = true;
 
         // Prompt i gotowosc moga przyjsc w tej samej linii. Obie czynnosci
@@ -230,10 +259,14 @@ export class EditorSession {
         if (prompts) {
           enqueue(async () => {
             await flush(prompts as Stage[]);
+            await maybeSendUdw();
             await sendBody();
           });
         } else if (editorReady) {
-          enqueue(sendBody);
+          enqueue(async () => {
+            await maybeSendUdw();
+            await sendBody();
+          });
         }
       });
 

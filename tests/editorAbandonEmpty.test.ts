@@ -173,6 +173,7 @@ const SEND_INPUT = {
   adresat: 'Thud',
   temat: 'Temat',
   dw: '',
+  udw: '',
   tresc: 'czesc',
   linie: ['czesc'],
 };

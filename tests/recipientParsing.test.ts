@@ -44,7 +44,7 @@ test('parser: dwiescie roznych adresatow zachowuje kolejnosc i nie jest deduplik
 });
 
 test('walidacja: komunikaty opisuja oba separatory i zakaz wolnego i', () => {
-  const base = { adresat: 'Fred', temat: 'Temat', dw: '', tresc: 'Tresc' };
+  const base = { adresat: 'Fred', temat: 'Temat', dw: '', udw: '', tresc: 'Tresc' };
   assert.equal(
     validateCompose({ ...base, adresat: 'Fred i Grault' }),
     "Adresatow oddziel przecinkami lub spacjami, bez spojnika 'i'. Dozwolone: litery a-z i A-Z.",
@@ -78,7 +78,7 @@ test('transport: reczny adresat i DW trafiaja do gry bajtowo bez zmian', async (
   const adresat = '  Fred,  Grault Fred, Fred  ';
   const dw = '  Corge  Plugh,Corge  ';
   try {
-    handlers.onSendCompose({ adresat, temat: 'Temat', dw, tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat, temat: 'Temat', dw, udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.length >= 2, 'pierwsze komendy compose');
     assert.equal(h.f.sent[0], 'napisz list');
     assert.equal(h.f.sent[1], adresat, 'bez trim, zmiany separatorow, kolejnosci i deduplikacji');
@@ -96,7 +96,7 @@ test('transport: dokladna nazwa lokalnej grupy w adresacie rozwija sie kanoniczn
   try {
     handlers.onSavePeople!(['A', 'B', 'C', 'D']);
     handlers.onSaveGroups!([{ name: 'PatrolTest', members: ['A', 'B', 'C', 'D'] }]);
-    handlers.onSendCompose({ adresat: 'patroltest', temat: 'Temat', dw: '', tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat: 'patroltest', temat: 'Temat', dw: '', udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.length >= 2, 'start compose z grupa');
     assert.equal(h.f.sent[0], 'napisz list');
     assert.equal(h.f.sent[1], 'A, B, C, D');
@@ -110,7 +110,7 @@ test('transport: dokladna nazwa lokalnej grupy w DW rozwija sie kanonicznie', as
   try {
     handlers.onSavePeople!(['Fred', 'A', 'B', 'C', 'D']);
     handlers.onSaveGroups!([{ name: 'PatrolTest', members: ['A', 'B', 'C', 'D'] }]);
-    handlers.onSendCompose({ adresat: 'Fred', temat: 'Temat', dw: 'PatrolTest', tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat: 'Fred', temat: 'Temat', dw: 'PatrolTest', udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.length >= 2, 'start compose z grupa DW');
     h.f.fire('Adresat: Temat: DW: ', 'mail');
     await h.waitFor(() => h.f.sent.length >= 4, 'komenda DW z grupa');
@@ -126,7 +126,7 @@ test('transport: grupa kolidujaca z aliasem nie jest rozwijana', async () => {
     handlers.onSavePeople!(['A', 'B']);
     handlers.onSaveGroups!([{ name: 'PatrolTest', members: ['A', 'B'] }]);
     store.setImportedAliases([{ name: 'patroltest', targets: ['C'] }]);
-    handlers.onSendCompose({ adresat: 'PatrolTest', temat: 'Temat', dw: '', tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat: 'PatrolTest', temat: 'Temat', dw: '', udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.length >= 2, 'start compose z aliasem');
     assert.equal(h.f.sent[1], 'PatrolTest');
   } finally {
@@ -137,7 +137,7 @@ test('transport: grupa kolidujaca z aliasem nie jest rozwijana', async () => {
 test('transport: DW z samych odstepow pozostaje pominiete', async () => {
   const { h, handlers, restore } = await startCaptured();
   try {
-    handlers.onSendCompose({ adresat: 'Fred', temat: 'Temat', dw: '   ', tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat: 'Fred', temat: 'Temat', dw: '   ', udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.length >= 2, 'start compose');
     h.f.fire('Adresat: Temat: DW: ', 'mail');
     await h.waitFor(() => h.f.sent.includes(''), 'puste DW');
@@ -253,14 +253,14 @@ test('handler: x i x ma pelny toast, szkic zostaje i ponowienie dziala natychmia
     const initial = h.content.querySelector('[data-field="adresat"]') as HTMLInputElement;
     initial.value = raw;
     initial.dispatchEvent(new h.window.Event('input') as unknown as Event);
-    handlers.onSendCompose({ adresat: raw, temat: 'Temat', dw: '', tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat: raw, temat: 'Temat', dw: '', udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.length === 2, 'start compose');
     h.f.fire('Adresat: Nie ma takiego adresata (gracza, aliasu): x i x.', 'mail');
     await h.waitFor(() => notifyText(h.f, 'Nie ma takiego adresata: x i x.'), 'pelny opis');
     assert.deepEqual(h.f.sent, ['napisz list', raw]);
     const field = h.content.querySelector('[data-field="adresat"]') as HTMLInputElement;
     assert.equal(field.value, raw);
-    handlers.onSendCompose({ adresat: raw, temat: 'Temat', dw: '', tresc: 'Tresc', linie: ['Tresc'] });
+    handlers.onSendCompose({ adresat: raw, temat: 'Temat', dw: '', udw: '', tresc: 'Tresc', linie: ['Tresc'] });
     await h.waitFor(() => h.f.sent.filter((line) => line === 'napisz list').length === 2, 'natychmiastowe ponowienie');
     assert.ok(!h.f.sent.includes('~q'));
   } finally {

@@ -1376,6 +1376,7 @@ const filterClearClass = (viewClass?: string): string =>
     const applyReplyPrefill = (prefill: ReplyAllPrefill, quote: boolean): void => {
       composeDraft.adresat = prefill.adresat;
       composeDraft.dw = prefill.dw;
+      composeDraft.udw = prefill.udw;
       composeDraft.temat = quote ? `Odp: ${l.subject}` : '';
       composeDraft.tresc = quote ? `\n\n---\n${l.body.join('\n')}\n---` : '';
       diagnostics?.record({
@@ -1389,6 +1390,9 @@ const filterClearClass = (viewClass?: string): string =>
       const received = l.box === 'odebrane' || l.box === 'nieprzeczytane';
       composeDraft.adresat = received ? l.from : l.to || l.cc || '';
       composeDraft.dw = '';
+      // Zwykla odpowiedz czysci UDW - zadnych ukrytych odbiorcow
+      // z poprzedniego szkicu (sekcja 3.3).
+      composeDraft.udw = '';
       composeDraft.temat = '';
       composeDraft.tresc = '';
       diagnostics?.record({
@@ -1406,6 +1410,7 @@ const filterClearClass = (viewClass?: string): string =>
             composeDraft.adresat !== before.adresat ||
             composeDraft.temat !== before.temat ||
             composeDraft.dw !== before.dw ||
+            composeDraft.udw !== before.udw ||
             composeDraft.tresc !== before.tresc
           ) {
             return false;
@@ -1533,6 +1538,7 @@ const filterClearClass = (viewClass?: string): string =>
         const received = l.box === 'odebrane' || l.box === 'nieprzeczytane';
         composeDraft.adresat = received ? l.from : l.to || l.cc || '';
         composeDraft.dw = '';
+        composeDraft.udw = '';
         composeDraft.temat = `Odp: ${l.subject}`;
         composeDraft.tresc = `\n\n---\n${l.body.join('\n')}\n---`;
         diagnostics?.record({
@@ -1606,7 +1612,7 @@ const filterClearClass = (viewClass?: string): string =>
 
   /** Robocza tresc compose: poza store, przetrwa pelne rerendery
    *  (zmiana szablonu/szerokosci nie kasuje wpisanego listu). */
-  const composeDraft = { adresat: '', temat: '', dw: '', tresc: '' };
+  const composeDraft = { adresat: '', temat: '', dw: '', udw: '', tresc: '' };
   // Fala UI-2 krok 5: pisanie z ksiazki adresowej i grup. Precedens:
   // Odpowiedz/Przekaz - czysta operacja UI (zero komend do serwera):
   // prefill composeDraft + przejscie na zakladke Napisz. Temat, tresc
@@ -1614,6 +1620,7 @@ const filterClearClass = (viewClass?: string): string =>
   const writeTo = (adresat: string): void => {
     composeDraft.adresat = adresat;
     composeDraft.dw = '';
+    composeDraft.udw = '';
     composeDraft.temat = '';
     composeDraft.tresc = '';
     store.setTab('napisz');
@@ -1718,6 +1725,7 @@ const filterClearClass = (viewClass?: string): string =>
       composeDraft.adresat = '';
       composeDraft.temat = '';
       composeDraft.dw = '';
+      composeDraft.udw = '';
       composeDraft.tresc = '';
       diagnostics?.record({ category: 'compose', action: 'draft', outcome: 'ok' });
     }
@@ -1728,6 +1736,7 @@ const filterClearClass = (viewClass?: string): string =>
       ['adresat', 'Adresat'],
       ['temat', 'Temat'],
       ['dw', 'DW (opcjonalnie)'],
+      ['udw', 'UDW (opcjonalnie)'],
     ];
     for (const [field, label] of fields) {
       const lab = doc.createElement('label');
@@ -1738,9 +1747,9 @@ const filterClearClass = (viewClass?: string): string =>
       nativeFieldClass(input);
       input.id = `arkmail-compose-${field}`;
       input.setAttribute('data-field', field);
-      input.value = composeDraft[field as 'adresat' | 'temat' | 'dw'];
+      input.value = composeDraft[field as 'adresat' | 'temat' | 'dw' | 'udw'];
       input.addEventListener('input', () => {
-        composeDraft[field as 'adresat' | 'temat' | 'dw'] = input.value;
+        composeDraft[field as 'adresat' | 'temat' | 'dw' | 'udw'] = input.value;
       });
       pane.appendChild(input);
       // Ghost (Fala 9g): adresat/DW -> kontakty+aliasy+grupy (tryb
@@ -1875,6 +1884,7 @@ const filterClearClass = (viewClass?: string): string =>
         adresat: val('adresat'),
         temat: val('temat'),
         dw: val('dw'),
+        udw: val('udw'),
         tresc: tresc.value,
       };
       const validationError = validateCompose(input);
@@ -1903,13 +1913,14 @@ const filterClearClass = (viewClass?: string): string =>
     clearCompose.className = 'arkmail-compose-clear popup-btn popup-btn--control popup-btn--danger popup-btn--ghost';
     clearCompose.textContent = 'Wyczysc pola listu';
     // 1.30.2 (Etap 5): wspolny guard (jak "Wyczysc zapisane dane").
-    clearCompose.setAttribute('title', 'Czysci pola listu: adresat, temat, DW i tresc.');
+    clearCompose.setAttribute('title', 'Czysci pola listu: adresat, temat, DW, UDW i tresc.');
     guardDeleteButton(clearCompose, () => {
       composeDraft.adresat = '';
       composeDraft.temat = '';
       composeDraft.dw = '';
+      composeDraft.udw = '';
       composeDraft.tresc = '';
-      for (const f of ['adresat', 'temat', 'dw', 'tresc']) {
+      for (const f of ['adresat', 'temat', 'dw', 'udw', 'tresc']) {
         const el = pane.querySelector(`[data-field="${f}"]`) as
           | HTMLInputElement
           | HTMLTextAreaElement

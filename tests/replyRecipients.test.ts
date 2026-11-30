@@ -30,7 +30,7 @@ test('reply-all core: odebrany laczy nadawce, Do i DW bez duplikatow', () => {
     'gracz',
     new Set(),
   );
-  assert.deepEqual(result, { adresat: 'Foo, Bar', dw: 'Baz' });
+  assert.deepEqual(result, { adresat: 'Foo, Bar', dw: 'Baz', udw: '' });
 });
 
 test('reply-all core: nieznana aktualna postac nie usuwa nikogo', () => {
@@ -39,7 +39,7 @@ test('reply-all core: nieznana aktualna postac nie usuwa nikogo', () => {
     null,
     new Set(),
   );
-  assert.deepEqual(result, { adresat: 'Foo, Gracz, Bar', dw: 'Baz' });
+  assert.deepEqual(result, { adresat: 'Foo, Gracz, Bar', dw: 'Baz', udw: '' });
 });
 
 test('reply-all core: wyslany nie dodaje nadawcy i promuje DW przy pustym Adresat', () => {
@@ -48,7 +48,7 @@ test('reply-all core: wyslany nie dodaje nadawcy i promuje DW przy pustym Adresa
     'Gracz',
     new Set(),
   );
-  assert.deepEqual(result, { adresat: 'Foo, Bar', dw: '' });
+  assert.deepEqual(result, { adresat: 'Foo, Bar', dw: '', udw: '' });
 });
 
 test('reply-all core: pusty wynik jest odrzucony', () => {
@@ -71,7 +71,7 @@ test('reply-all core: znana nazwa wielowyrazowa i alias nie sa dzielone', () => 
       'Gracz',
       known,
     ),
-    { adresat: 'Zork, Foo Bar, Dlugi Alias', dw: '' },
+    { adresat: 'Zork, Foo Bar, Dlugi Alias', dw: '', udw: '' },
   );
 });
 
@@ -90,13 +90,13 @@ test('reply-all core: znane nazwy obejmuja kontakty, aliasy, osoby i grupy', () 
 
 test('reply-all core: jawny zakres DO + DW zachowuje domyslny wynik', () => {
   const value = letter('odebrane', { from: 'Foo', to: 'Gracz, Bar', cc: 'Baz' });
-  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', new Set(), 'all'), { adresat: 'Foo, Bar', dw: 'Baz' });
+  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', new Set(), 'all'), { adresat: 'Foo, Bar', dw: 'Baz', udw: '' });
 });
 
 test('reply-all core: Tylko DO nie promuje DW, a Tylko DW przenosi oryginalne DW do Adresat', () => {
   const value = letter('odebrane', { from: 'Foo', to: 'Gracz, Bar', cc: 'Baz i Qux' });
-  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', new Set(), 'to'), { adresat: 'Foo, Bar', dw: '' });
-  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', new Set(), 'cc'), { adresat: 'Baz, Qux', dw: '' });
+  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', new Set(), 'to'), { adresat: 'Foo, Bar', dw: '', udw: '' });
+  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', new Set(), 'cc'), { adresat: 'Baz, Qux', dw: '', udw: '' });
 });
 
 test('reply-all core: Tylko DW zachowuje osoby powtorzone z nadawca i DO', () => {
@@ -104,7 +104,7 @@ test('reply-all core: Tylko DW zachowuje osoby powtorzone z nadawca i DO', () =>
     const value = letter(box, { from: 'Foo', to: 'Gracz, Bar', cc: 'foo, BAR i Baz' });
     assert.deepEqual(
       buildReplyAllPrefill(value, 'Gracz', new Set(), 'cc'),
-      { adresat: 'foo, BAR, Baz', dw: '' },
+      { adresat: 'foo, BAR, Baz', dw: '', udw: '' },
       box,
     );
   }
@@ -118,7 +118,7 @@ test('reply-all core: Tylko DW deduplikuje tylko wewnatrz DW i nie usuwa wyslani
   });
   assert.deepEqual(
     buildReplyAllPrefill(duplicates, 'Gracz', new Set(), 'cc'),
-    { adresat: 'foo, BAR', dw: '' },
+    { adresat: 'foo, BAR', dw: '', udw: '' },
   );
   const onlyCurrent = letter('odebrane', { from: 'Foo', to: 'Gracz', cc: 'gracz i GRACZ' });
   assert.equal(buildReplyAllPrefill(onlyCurrent, 'Gracz', new Set(), 'cc'), null);
@@ -126,7 +126,7 @@ test('reply-all core: Tylko DW deduplikuje tylko wewnatrz DW i nie usuwa wyslani
 
 test('reply-all core: pusty wybrany zakres nie ma fallbacku do innego zbioru', () => {
   const onlyCarbon = letter('wyslane', { from: 'Gracz', to: 'gracz', cc: 'Bar' });
-  assert.deepEqual(buildReplyAllPrefill(onlyCarbon, 'Gracz', new Set(), 'all'), { adresat: 'Bar', dw: '' });
+  assert.deepEqual(buildReplyAllPrefill(onlyCarbon, 'Gracz', new Set(), 'all'), { adresat: 'Bar', dw: '', udw: '' });
   assert.equal(buildReplyAllPrefill(onlyCarbon, 'Gracz', new Set(), 'to'), null);
   const onlyPrimary = letter('odebrane', { from: 'Foo', to: 'Gracz', cc: null });
   assert.equal(buildReplyAllPrefill(onlyPrimary, 'Gracz', new Set(), 'cc'), null);
@@ -139,6 +139,6 @@ test('reply-all core: zakresy zachowuja znane nazwy wielowyrazowe i aliasy', () 
     to: 'Foo Bar i Gracz',
     cc: 'Dlugi Alias i Baz',
   });
-  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', known, 'to'), { adresat: 'Zork, Foo Bar', dw: '' });
-  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', known, 'cc'), { adresat: 'Dlugi Alias, Baz', dw: '' });
+  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', known, 'to'), { adresat: 'Zork, Foo Bar', dw: '', udw: '' });
+  assert.deepEqual(buildReplyAllPrefill(value, 'Gracz', known, 'cc'), { adresat: 'Dlugi Alias, Baz', dw: '', udw: '' });
 });

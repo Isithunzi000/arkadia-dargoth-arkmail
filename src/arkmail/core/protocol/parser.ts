@@ -309,3 +309,20 @@ export function parseComposeResult(text: string): ComposeResult | null {
   return null;
 }
 
+// --- UDW (ukryte DW) -----------------------------------------------------------------
+
+export const UDW_CONFIRMED_SINGLE = 'Imie dodane do listy UDW.';
+export const UDW_CONFIRMED_MANY = 'Imiona dodane do listy UDW.';
+
+/**
+ * Potwierdzenie komendy ~udw w edytorze. Dokladnie zgodna odpowiedz
+ * w liczbie pojedynczej albo mnogiej; dopuszczalny echo numeracji
+ * wiersza edytora ("1]..."), bo potwierdzenie wraca pod ten sam
+ * numer wiersza. Odpowiedz mnoga moze wystapic takze po deduplikacji
+ * serwera do jednego wpisu, wiec nie wolno z niej niczego wyliczac.
+ */
+export function isUdwConfirmed(text: string): boolean {
+  const rest = text.replace(/^(\s*\d+\])+/, '');
+  return rest === UDW_CONFIRMED_SINGLE || rest === UDW_CONFIRMED_MANY;
+}
+
