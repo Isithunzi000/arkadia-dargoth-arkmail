@@ -151,6 +151,27 @@ test('dokumentacja: roboczy plan wdrozenia zachowuje ustalenia analizy', () => {
   }
 });
 
+test('dokumentacja: plan zamyka braki transakcji, magazynu i wydania', () => {
+  const plan = fs.readFileSync(path.join(REPO, 'docs/PLAN-WDROZENIA-POPRAWEK.md'), 'utf8');
+  for (const finding of [
+    'przed zmiana `activeBox`', 'bez ukrytego kolejkowania',
+    'rewizji kontekstu', 'generacji polaczenia i magazynu',
+    'Pozny blad', 'filterVisibleArchive()', 'filterLetters()',
+    'onExportLetter', 'validArchiveHeaders()',
+    'nie wolno zapisac z powrotem',
+    'co najmniej jedno niepuste pole sposrod `adresat`, `dw` i `udw`',
+    'samo `bcc`', 'composeClearSeq', '`flush()`',
+    'linia zlozona wylacznie z bialych znakow', '`jumpTo()`',
+    'Nie dodawac nowych zdarzen ani pol diagnostycznych',
+    '`build/arkmail/index.ts`', 'katalogu tymczasowym',
+    'Historycznych ZIP', 'scripts/build.js', 'scripts/make_release_zip.py',
+    'scripts/release.mjs', 'tests/releaseLayout.test.mjs',
+    'przed utworzeniem tagu',
+  ]) {
+    assert.ok(plan.includes(finding), `PLAN-WDROZENIA-POPRAWEK.md: brak ustalenia ${finding}`);
+  }
+});
+
 test('dokumentacja: perspektywy kopii i pola UDW sa rozdzielone', () => {
   const protocol = fs.readFileSync(path.join(REPO, 'docs/PROTOCOL.md'), 'utf8');
   for (const finding of [

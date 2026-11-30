@@ -1,10 +1,13 @@
 # Plan wdrozenia poprawek ArkMail
 
 Status: dokument roboczy, przygotowany 2026-11-29 dla wersji 1.30.26,
-uzupelniony 2026-11-30 o lamane naglowki oraz UDW.
+uzupelniony i zweryfikowany wzgledem kodu 2026-11-30. Audyt objal glowna
+galaz w stanie `914ba9dae71e3d3f6678ba98a430bb934247b05a`, w szczegolnosci
+filtry, edytor, pager, archiwum, odpowiedzi, eksport, aliasy, testy, paczki
+i wydanie.
 Ma zachowac wyniki analizy niezaleznie od historii czatu. Usunac ten dokument
-i jego test kontrolny po wykonaniu, zweryfikowaniu oraz wydaniu wszystkich
-opisanych ponizej poprawek.
+i jego test kontrolny po wykonaniu oraz zweryfikowaniu wszystkich opisanych
+poprawek, w commicie przygotowujacym ostateczne wydanie i przed jego tagiem.
 
 ## Zasady wykonania
 
@@ -21,6 +24,14 @@ opisanych ponizej poprawek.
   tokenow ani innych danych wrazliwych.
 - Publikacja w katalogu pluginow i inne dzialania w uslugach zewnetrznych
   wymagaja osobnego polecenia. GitHub Release nalezy do prac nad wydaniem.
+- Testy maja uzywac syntetycznych danych, kontrolowanego transportu, zegara i
+  magazynu. Ponowienie operacji, pusty wynik oraz no-op nie moga duplikowac
+  komend, rekordow, zdarzen UI ani zapisow. Wyniki nie moga zalezec od
+  kolejnosci watchera, czasu sciennego ani wczesniejszego testu.
+- Nie dodawac nowych zdarzen ani pol diagnostycznych w krokach 1-4 i 6. Nie
+  tworzyc instrumentacji, ktora krok 5 musialby pozniej usuwac.
+- Nie wykonywac komend do gry ani prob live w ramach tych prac. Zdalne E2E
+  uruchamiac tylko w istniejacym, bezpiecznym srodowisku CI zgodnie z ZASADY.
 
 ## 1. Filtry
 
@@ -56,28 +67,81 @@ poprawnie zaksiegowac kontekst listingu i ewentualne dane archiwum.
 ### Wymagane zachowanie po poprawce
 
 - Zmiana skrzynki czysci pola, konczy stary tryb wyszukiwania i przywraca
-  pelny, niefiltrowany widok nowej skrzynki.
-- Zmiana zakladki lub podwidoku czysci filtry wlasciwe dla opuszczanego
-  kontekstu; powrot nie pokazuje starych wartosci.
-- Dla nowej skrzynki wykonywane jest dokladnie jedno pelne odswiezenie bez
-  starego zapytania.
+  pelny, niefiltrowany widok nowej skrzynki. Dla zaakceptowanej zmiany
+  wykonywane jest dokladnie jedno pelne odswiezenie bez starego zapytania.
+- Kontrole blokady wykonac przed zmiana `activeBox`. Odrzucona zmiana nie
+  moze przelaczyc skrzynki, wystartowac odswiezenia ani zostac wykonana
+  pozniej bez ukrytego kolejkowania. Nie wolno przy niej wywolywac ogolnego
+  `cancelConnectionOperations()` ani przerywac niezwiazanych transakcji.
+  Dotychczasowy komunikat zajetosci pozostaje jedynym skutkiem dla UI.
+- Reset wykonuja jawne operacje przejscia, nigdy sam render. Macierz resetow:
+  - wyjscie z List czysci `searchDraft`, konczy `state.search`, usuwa wlasciwe
+    wpisy `stashedViews` i przywraca pelne widoki;
+  - wyjscie z Usuwania czysci `deletionDraft`, filtry, wynik, zaznaczenie,
+    komunikat, uzbrojenie i uniewaznia poprzednia rewizje;
+  - wyjscie z Archiwum czysci wszystkie pola `archFilter`, lacznie ze
+    `skrzynka`, datami, `archView.sub` oraz `contactView.filter`,
+    `contactView.sort` i `contactView.sub`;
+  - wyjscie z Kontaktow czysci `bookFilter` i `groupFilter`;
+  - zmiana podwidoku czysci filtry opuszczanego kontekstu, a powrot pokazuje
+    stan poczatkowy.
+- Programowy `jumpTo()` z osoby do Archiwum najpierw czysci poprzednie filtry,
+  potem ustawia `archFilter.osoba` i `archFilter.skrzynka`. Pozniejsze
+  `store.setTab('archiwum')` nie moze usunac celowo ustawionego filtra.
+- `composeDraft` nie jest filtrem. Zmiana zakladki, skrzynki lub podwidoku nie
+  kasuje szkicu listu. Otwarcie listu w wynikach rowniez nie jest zmiana
+  kontekstu filtrow i zachowuje dotychczasowy kontrakt bez nowego odswiezenia.
+- Zwykly rerender w tym samym kontekscie zachowuje wszystkie wpisywane drafty.
 - Usuwanie startuje w nowej skrzynce z pustym zapytaniem i nie ponawia
   poprzedniego filtra.
-- Pozna odpowiedz nie zmienia UI nowego kontekstu.
-- Zwykly rerender w tym samym kontekscie zachowuje wpisywany draft.
-- Otwarcie listu w wynikach wyszukiwania zachowuje dotychczasowy kontrakt
-  i nie powoduje niepozadanego odswiezenia wynikow.
+
+### Pozne odpowiedzi wyszukiwania
+
+Kazde wyszukiwanie ma przechwycic numer rewizji kontekstu oraz numer generacji
+polaczenia i magazynu. Nowa swiadoma zmiana kontekstu zwieksza rewizje; zwykly render jej
+nie zmienia. Odpowiedz rozpatrywac w nastepujacej kolejnosci:
+
+1. Odpowiedz ze zmienionej generacji polaczenia i magazynu jest calkowicie
+   porzucana: bez archiwum, `listingCtx`, wpisow `ctx`, UI, notyfikacji i
+   czyszczenia zajetosci nowej operacji.
+2. Pomyslna odpowiedz listy z tej samej generacji zachowuje trwale skutki
+   wykonanego odczytu. Dla wynikow nalezy idempotentnie scalic archiwum,
+   otrzymac `archiveId`, wykonac `stampEntries()` i zaktualizowac globalny
+   kontekst ostatniego listingu przez `bumpCtx()`. Dla pustej listy wykonac
+   `bumpCtx(box, search)`. Tego ksiegowania nie wolno pominac tylko dlatego,
+   ze rewizja UI jest juz nieaktualna; `resolveEntry()` zalezy od zgodnosci
+   znacznika listingu.
+3. Dopiero po ksiegowaniu sprawdzic rewizje UI. Tylko aktualna rewizja moze
+   wykonac `ui.setSearch()`, `ui.applySearchResults()`, notyfikacje i inne
+   mutacje widoku. Nieaktualna nie moze zmienic `activeBox`, `search`, `boxes`,
+   `stashedViews`, szkicow, zaznaczenia ani komunikatow nowego kontekstu.
+4. Pozny blad nie moze pokazac starego toastu, zakonczyc nowego wyszukiwania
+   ani wyczyscic cudzej zajetosci. Sprzatanie `busy` i blokady musi byc
+   warunkowane tozsamoscia operacji, nie samym faktem zakonczenia `Promise`.
+
+Scalenie archiwum po identycznym wyniku ma byc no-op, a ponowiona odpowiedz
+nie moze dodac duplikatow ani zmienic stabilnych identyfikatorow. Zmiana
+kontekstu nie moze powodowac ukrytej kolejki komend.
 
 ### Testy do napisania przed implementacja
 
-- Zmiana skrzynki z aktywnym wyszukiwaniem oraz z samym niewyslanym draftem.
-- Wyjscie z zakladki i powrot do niej z wczesniej wpisanymi filtrami.
+- Zmiana skrzynki z aktywnym wyszukiwaniem oraz z samym niewyslanym draftem;
+  osobno zmiana zaakceptowana i odrzucona przez blokade.
+- Pelna macierz wyjsc i powrotow dla List, Usuwania, Archiwum i Kontaktow,
+  lacznie ze wszystkimi wymienionymi polami oraz podwidokami.
 - Wyczyszczenie `state.search` i odpowiedniego schowka `stashedViews`.
-- Jedno pelne odswiezenie nowej skrzynki i brak komendy ze starym filtrem.
+- Jedno pelne odswiezenie zaakceptowanej nowej skrzynki i zero odswiezen oraz
+  zero zmian `activeBox` przy odrzuceniu; brak komendy ze starym filtrem.
 - Reset Usuwania oraz jedno wyszukiwanie z pustym zapytaniem.
-- Pozna odpowiedz nie odtwarza starego UI, ale nie psuje kontekstu numeracji.
-- Draft przetrwa zwykly rerender, a odczyt listu w wynikach nie zmienia
-  istniejacego zachowania.
+- Programowy `jumpTo()` zachowuje filtr osoby i skrzynki, natomiast zwykly
+  rerender oraz otwarcie listu nie resetuja zadnego draftu.
+- Pozna lista: archiwum i kontekst numeracji zostaja poprawnie zaksiegowane,
+  ale nowy UI pozostaje bajtowo bez zmian. Pozny pusty wynik rowniez konczy
+  stary kontekst wyszukiwania bez odtwarzania starego widoku.
+- Pozna odpowiedz po zmianie generacji nie zapisuje niczego. Pozny blad nie
+  pokazuje komunikatu i nie zdejmuje zajetosci nowej operacji.
+- Powtorzenie tej samej odpowiedzi jest idempotentne dla archiwum i wpisow.
+- `composeDraft` przetrwa zmiane zakladki i skrzynki.
 
 ## 2. Diagnostyka
 
@@ -112,11 +176,18 @@ Instrumentacje trzeba usunac takze z:
 - `src/arkmail/index.ts`;
 - `src/arkmail/ui/render.ts`.
 
-Diagnostyka znajduje sie rowniez w stabilnym ZIP 1.30.26. Konieczna jest
-wiec nowa paczka po usunieciu mechanizmow ze zrodla. Nie wykryto dodatkowych
-kanalow `console.*`, globalnych obiektow debugujacych, telemetrii ani
-wysylania rejestrow do sieci. Rejestry dzialaja w RAM, ale mimo to maja
-zostac usuniete.
+Diagnostyka znajduje sie rowniez w historycznym stabilnym ZIP 1.30.26, ktorego
+nie wolno nadpisac. Test usuniecia ma sprawdzac `src`, swiezy
+`build/arkmail/index.ts` oraz paczke robocza zbudowana z biezacego zrodla do
+katalogu tymczasowym. Nie moze wymagac zmiany starych ZIP ani twierdzic, ze
+historyczne artefakty nie zawieraja diagnostyki. Nowy stabilny ZIP powstaje
+dopiero po podbiciu wersji w kroku wydania.
+
+Nie wykryto dodatkowych kanalow `console.*`, globalnych obiektow debugujacych,
+telemetrii ani wysylania rejestrow do sieci. Rejestry dzialaja w RAM, ale mimo
+to maja zostac usuniete. Nie cofac przy tym funkcjonalnych poprawek z
+1.30.25-debug.2, blokady publikacji wylacznie z `main`, kontroli wersji w
+`tests/smoke-load.test.mjs` ani braku publicznych getterow debug transportera.
 
 ### Elementy funkcjonalne, ktorych nie wolno usunac
 
@@ -146,8 +217,27 @@ timerow oraz braku zapisu obcej tresci. `diagnostics.test.ts` moze zniknac
 z mechanizmem, ale nie wolno utracic pokrycia funkcjonalnego.
 
 Po usunieciu dodac statyczny test braku kontrolki, rejestrow i instrumentacji
-w `src` oraz w stabilnym ZIP. Najpierw ma on przejsc lokalnie jako czerwony
-na obecnym kodzie.
+w `src`, `build/arkmail/index.ts` oraz dwoch plikach swiezej paczki roboczej.
+Najpierw ma on przejsc lokalnie jako czerwony na obecnym kodzie. Paczke robocza
+wolno zlozyc przez funkcje `build()` generatora z wynikiem w katalogu
+tymczasowym; nie wolno wywolywac sciezki zapisujacej do `releases/`.
+
+W tym samym kroku usunac resztki obslugi paczek prerelease/debug:
+
+- `scripts/build.js`: usunac specjalny filtr `_debug_N.zip`, ale nie zmieniac
+  generycznego parsera wersji innych pluginow na sztywno trzysegmentowy;
+- `scripts/make_release_zip.py`: dopuszczac wylacznie stabilne `X.Y.Z`;
+- `scripts/release.mjs`: nazwa wyniku ma juz zakladac wylacznie stabilna
+  wersje i zastepowac tylko kropki;
+- `tests/releaseLayout.test.mjs`: usunac fixture debug i pozostawic przypadki
+  stabilne; dodac negatywny test odrzucenia prerelease przez generator.
+
+Historycznych ZIP nie nadpisywac pod tym samym numerem wersji. Historycznych
+tagow i GitHub Releases debug nie usuwac bez osobnej decyzji. Przy nowym
+stabilnym wydaniu nadal obowiazuje higiena `releases/`: w repozytorium zostaje
+wylacznie paczka biezacej wersji, a poprzedni ZIP jest usuwany w commicie
+nowej wersji, nie nadpisywany. Testy wersji maja nadal sprawdzac zgodnosc numeru w meta,
+manifestcie, nazwie ZIP i `PluginInfo`.
 
 ## 3. Edytor i protokol
 
@@ -237,6 +327,8 @@ przekazal. Z kopii odbiorcy nie wolno rekonstruowac pierwotnego UDW.
 - Kontynuacja jest dopuszczalna bezposrednio po obslugiwanym naglowku albo
   po jego wczesniejszej kontynuacji. Inna niepasujaca linia konczy ten
   kontekst zamiast przypisywac pozniejsze dane do ostatniego znanego pola.
+  W szczegolnosci linia zlozona wylacznie z bialych znakow nie jest
+  kontynuacja, nie dokleja pustego fragmentu i przerywa kontekst.
 - Kazdy fragment kontynuacji przycinac zewnetrznie i dolaczac jedna spacja.
   Nie zostawiac spacji poczatkowej przy pustym `Do`, nie zmieniac przecinkow,
   spojnikow, kolejnosci, powtorzen ani wielkosci liter i nie deduplikowac
@@ -250,22 +342,36 @@ przekazal. Z kopii odbiorcy nie wolno rekonstruowac pierwotnego UDW.
 - `ArchiveHeaders` otrzymuje `bcc?: string | null`. Przy nowym pelnym odczycie
   `null` oznacza potwierdzony brak naglowka UDW w tej kopii, a napis jego
   obecnosc. Brak wlasciwosci w starym rekordzie oznacza dane nieznane, nie
-  brak UDW.
-  `archiveLetterContent()`, walidacja zapisu, ponowne otwarcie, szczegoly UI
-  i eksport TXT maja zachowywac te trzy stany.
+  brak UDW. Magazyn, `validArchiveHeaders()` i `upsertLetters()` maja zachowac
+  wszystkie trzy stany oraz roznice miedzy brakiem wlasciwosci a `null`.
+- `fromOpenedLetter()` zapisuje `bcc: letter.bcc` tylko po nowym pelnym
+  odczycie. `archiveLetterContent()` moze rzutowac brak wlasciwosci na `null`
+  wylacznie jako reprezentacje do podgladu, odpowiedzi i eksportu.
+  Takiego rzutu nie wolno zapisac z powrotem do starego rekordu jako nowej wiedzy.
+  Sama
+  normalizacja lub odczyt starego rekordu nie moze dodac trwalego `bcc:null`.
 - Nie wykonywac automatycznej migracji starych scalonych rekordow. Nie da sie
   wiarygodnie ustalic, ktora czesc starego `cc` powstala z `DW`, a ktora z
   `UDW`. Nie kasowac takich danych i nie przepisywac braku `bcc` jako
   potwierdzonego `null`; nowe pelne odczyty maja juz zapisywac pola osobno.
 - Eksport i szczegoly maja pokazywac `UDW` jako osobna etykiete wylacznie dla
-  rzeczywiscie odczytanego `bcc`. Lokalne wyszukiwanie, kontakty pochodne i
-  nazwy plikow, ktore dotychczas widzialy UDW przez scalone `cc`, maja objac
-  rowniez `bcc`, ale bez przedstawiania go jako DW.
+  rzeczywiscie odczytanego, niepustego `bcc`; `null` i wlasciwosc nieobecna
+  nie tworza etykiety. Obie funkcje `filterVisibleArchive()` i `filterLetters()`
+  oraz `contactsFromArchiveWithAliases()` maja objac `bcc` bez przedstawiania
+  go jako DW i bez zmiany `party` lub identyfikatorow rekordow.
+- Rozszerzyc `LetterTxtInput` i `letterFileParties()` o `bcc`. Przekazac je
+  rowniez w recznie skladanym `onExportLetter`; `archiveLetterTxt()` ma
+  korzystac z rozszerzonego `archiveLetterContent()`. Eksport pojedynczego TXT,
+  zbiorczy ZIP i deterministyczne nazwy plikow maja widziec UDW osobno od DW.
+- Wszystkie konstruktory i fixture `LetterContent` zaktualizowac jawnie, aby
+  `tsc` wykazal kazdego konsumenta. Nie zostawiac niejawnego `undefined` w
+  nowym, wymaganym `LetterContent.bcc`.
 - `ReplyAllPrefill` i `composeDraft` maja przenosic UDW do osobnego `udw`.
   Zakres `Tylko DW` korzysta wylacznie z `cc`, nigdy z `bcc`; `Tylko DO`
   pozostaje bez zmian. Odpowiedz wszystkim z kopii nadawcy zachowuje UDW jako
   UDW, bez przenoszenia go do adresata ani DW. Nie wolno promowac samych
   odbiorcow UDW do innego pola tylko po to, aby uzyskac niepusty prefill.
+  Kompletna zmiane odpowiedzi wdrozyc razem z formularzem w sekcji 3.3.
 - W kopii odbiorcy nie ma `bcc`, wiec odpowiedzi korzystaja tylko z widocznych
   pol. Istniejace pomijanie aktualnej postaci nadal obowiazuje; jesli serwer
   pokazal odbiorce UDW tylko jego wlasne `DW`, zakres `Tylko DW` ma zakonczyc
@@ -290,21 +396,23 @@ przekazal. Z kopii odbiorcy nie wolno rekonstruowac pierwotnego UDW.
    pelnym odczycie.
 6. Nieznana linia przed `Data` przerywa kontekst kontynuacji. Linia przed
    pierwszym obslugiwanym naglowkiem nie moze utworzyc ani zmienic wartosci.
+   Osobno: linia zlozona wylacznie z bialych znakow nie jest kontynuacja,
+   nie dokleja pustego fragmentu i przerywa kontekst.
 7. `Data` zamyka naglowki, a wciete i puste linie body pozostaja bajtowo w
    tresci, rowniez gdy wygladaja jak kontynuacja.
-8. Archiwum zachowuje `bcc` przy zapisie, ponownym otwarciu, filtrowaniu,
-   kontaktach i eksporcie. Osobno sprawdzic `bcc` jako napis, `null` oraz
-   wlasciwosc nieobecna w starym rekordzie; starych scalonych rekordow nie
-   wolno automatycznie rozdzielac.
-9. Szczegoly UI i TXT pokazuja osobno `DW` i `UDW`. Lamane wartosci zachowuja
-   sie po ponownym otwarciu i eksporcie, bez zmiany etykiet lub kolejnosci.
-10. Odpowiedzi: `Tylko DO` uzywa glownych adresatow, `Tylko DW` wylacznie `cc`,
-    a odpowiedz wszystkim przenosi `bcc` do `udw`. Odbiorca UDW z wlasnym
-    `cc` i pomijaniem aktualnej postaci daje istniejacy pusty wynik. Samo
-    `bcc` nigdy nie jest promowane do `adresat` ani `dw`.
-11. Testy integracyjne obejmuja kopie nadawcy i odbiorcy, ale nie dopisuja
+8. Archiwum zachowuje `bcc` przy zapisie, ponownym otwarciu, obu funkcjach
+   filtrowania, kontaktach i eksporcie. Osobno sprawdzic `bcc` jako napis,
+   `null` oraz wlasciwosc nieobecna w starym rekordzie; `validArchiveHeaders()`
+   i ponowny zapis nie moga zmienic nieobecnosci w `null`. Rzut do podgladu
+   nie moze zostac zapisany z powrotem jako nowa wiedza, a starych scalonych
+   rekordow nie wolno automatycznie rozdzielac.
+9. Szczegoly UI, pojedynczy TXT, zbiorczy ZIP i nazwy plikow pokazuja lub
+   uwzgledniaja osobno `DW` i `UDW`, rowniez przez reczny `onExportLetter`.
+   Lamane wartosci zachowuja sie po ponownym otwarciu i eksporcie, bez zmiany
+   etykiet lub kolejnosci.
+10. Testy integracyjne obejmuja kopie nadawcy i odbiorcy, ale nie dopisuja
     niewidocznych pol. Uzywaja wylacznie syntetycznych nazw i tresci.
-12. Kazdy nowy test najpierw ma zakonczyc sie czerwienia na starym kodzie.
+11. Kazdy nowy test najpierw ma zakonczyc sie czerwienia na starym kodzie.
     Dopiero potem test i poprawka trafiaja do jednego commita.
 
 ### 3.3 UDW przy tworzeniu listu
@@ -349,6 +457,22 @@ pozostaja one poza zakresem.
   Pole ma uzywac tych samych lokalnych regul znakow, separatorow i grup co DW,
   ale pozostawac niezalezne od `adresat` i `dw`. Ta decyzja interfejsu nie
   jest twierdzeniem, ze serwer potwierdzil juz nazwy wielowyrazowe w UDW.
+- Walidacja odbiorcow: co najmniej jedno niepuste pole sposrod `adresat`, `dw` i `udw`.
+  Puste `Do` jest poprawne przy co najmniej jednym poprawnym DW albo
+  UDW; zupelnie puste `Do`, `DW` i `UDW` nadal zwracaja blad. Nieprawidlowa
+  zawartosc dowolnego niepustego pola blokuje wysylke. Dotychczasowe reguly
+  tresci i tematu pozostaja bez zmian.
+- `composeDraft.udw` objac wszystkimi sciezkami: `applyReplyPrefill()`,
+  snapshotem przed asynchronicznym prefill, `replyTo()`, `writeTo()`,
+  `clearCompose()`, `composeClearSeq`, recznym czyszczeniem pol, sukcesem i
+  budowa `input`. Zwykla odpowiedz oraz nowy list maja czyszcic `udw`, aby nie
+  zostawic ukrytych odbiorcow z poprzedniego szkicu. Zmiana zakladki nie czysci
+  szkicu zgodnie z sekcja 1.
+- `ReplyAllPrefill` otrzymuje `udw`. `Tylko DW` uzywa wylacznie `cc`, a zwykle
+  `Tylko DO` pozostaje bez zmian. Odpowiedz wszystkim przenosi `bcc` do `udw`
+  i zachowuje dotychczasowe reguly zwyklych `to`/`cc`, w tym ich istniejaca
+  promocje. Nie stosowac takiej promocji dla UDW: samo `bcc` ma dac wysylalny
+  prefill z pustym `adresat` i `dw`, a nie wynik `empty`.
 - Handler najpierw rozwinie dokladna, niekolidujaca lokalna grupe przez
   istniejace `expandLocalGroup()`. Nastepnie zachowa wynik jako jedna
   surowa wartosc UDW: kolejnosc, powtorzenia, wielkosc liter i separatory maja
@@ -380,19 +504,25 @@ pozostaja one poza zakresem.
   przed trescia jest wazniejsze niz zgadniete zamkniecie edytora. Nie
   dokumentowac nieznanego bledu jako potwierdzonego zachowania serwera.
 - Pole formularza UDW dotyczy tworzenia listu i odpowiedzi przygotowywanych
-  z kopii nadawcy. Odczyt, rozdzielenie `cc`/`bcc`, perspektywy kopii,
-  `ReplyAllPrefill`, archiwum i eksport realizuje sekcja 3.2. Zadna sciezka
-  nie moze scalac UDW z DW ani rekonstruowac niewidocznych odbiorcow.
+  z kopii nadawcy. Odczyt, rozdzielenie `cc`/`bcc`, perspektywy kopii, archiwum
+  i eksport przygotowuje sekcja 3.2, natomiast `ReplyAllPrefill`, prefill,
+  walidacja pustego `Do`, formularz i edytor wdrazac razem w kroku 3. Po kroku
+  2 nie moze powstac odpowiedz z UDW, ktorej formularz nie umie wyslac. Zadna
+  sciezka nie moze scalac UDW z DW ani rekonstruowac niewidocznych odbiorcow.
 
 #### Testy do napisania przed implementacja
 
 1. Formularz zawiera `UDW (opcjonalnie)` z podpowiedziami jak DW. Draft
-   przetrwa zwykly rerender, a `Wyczysc pola listu`, `writeTo()` oraz sukces
-   wysylki czyszcza rowniez UDW.
+   przetrwa zwykly rerender i zmiane zakladki, a `Wyczysc pola listu`,
+   `replyTo()`, `writeTo()`, `clearCompose()`, `composeClearSeq`, reczne
+   czyszczenie, snapshot prefill oraz sukces wysylki obejmuja rowniez UDW.
 2. Walidacja formularza i handlera przyjmuje poprawne separatory, odrzuca
-   zakazane znaki i wolny spojnik `i`, a puste UDW jest dozwolone.
+   zakazane znaki i wolny spojnik `i`, a puste UDW jest dozwolone. Puste `Do`
+   przechodzi z poprawnym samym DW i z poprawnym samym UDW, natomiast trzy
+   puste pola odbiorcow sa odrzucane. Kazde niepuste pole walidowane osobno.
 3. Rozwiniecie grupy, konflikt grupy z aliasem, advisory nieznanych osob oraz
-   znane nazwy wielowyrazowe obejmuja UDW bez zmiany `adresat` i `dw`.
+   znane nazwy wielowyrazowe obejmuja wszystkie trzy pola; `unknownRecipients()`
+   uwzglednia UDW bez zmiany tokenizacji wartosci przekazanej do edytora.
 4. Po ewentualnym rozwinieciu grupy surowa wartosc UDW zachowuje kolejnosc,
    powtorzenia, wielkosc liter, mieszane separatory i dodatkowe spacje.
    Advisory moze tokenizowac kopie, ale wartosc przekazana do edytora pozostaje
@@ -414,7 +544,12 @@ pozostaja one poza zakresem.
 9. Blad lub niepewny wynik zachowuje caly szkic z UDW i pozwala ponowic bez
    duplikowania starej sesji; dopiero wynik `wyslany` albo `gotowy` czysci
    formularz i uruchamia dotychczasowe odswiezenia.
-10. Testy uzywaja wylacznie syntetycznych nazw i mockowanego transportu.
+10. Odpowiedzi: `Tylko DO` uzywa glownych adresatow, `Tylko DW` wylacznie `cc`,
+    a odpowiedz wszystkim przenosi `bcc` do `udw`. Odbiorca UDW z wlasnym
+    `cc` i pomijaniem aktualnej postaci daje istniejacy pusty wynik. Samo
+    `bcc` daje prefill z pustym `adresat` i `dw`, nigdy nie jest promowane i
+    przechodzi walidacje oraz transakcje edytora. Zwykla odpowiedz czysci UDW.
+11. Testy uzywaja wylacznie syntetycznych nazw i mockowanego transportu.
     Nie wysylac probnych listow ani polecen do gry bez osobnej zgody.
 
 ## 4. Lokalne usuwanie jednego aliasu
@@ -539,8 +674,10 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
    odbiorca dwoch aliasow zachowuje powiazanie z pozostalym aliasem.
 7. Odbiorca obecny tylko w usuwanym aliasie znika z pochodnych `contacts`, ale
    pozostaje w `people`; odbiorca z korespondencji zachowuje kontakt i liczniki.
-8. Trwalosc: ponowny odczyt magazynu lub nowa inicjalizacja nie przywraca
-   usunietego wpisu. Pozostale aliasy odczytuja sie 1:1.
+8. Trwalosc: po usunieciu wykonac `flush()` na tym samym backendzie, zamknac
+   i ponownie otworzyc magazyn, a dopiero potem odczytac stan. Usuniety wpis
+   nie wraca, pozostale aliasy odczytuja sie 1:1. Sama operacja UI pozostaje
+   synchroniczna; test nie udaje trwalosci na podstawie samego RAM.
 9. Ponowny import pelnego stanu z gry moze przywrocic alias istniejacy nadal na
    serwerze, bez duplikowania i bez usuwania imion z `people`.
 10. Brakujaca nazwa jest no-op bez zapisu i bez falszywego komunikatu sukcesu.
@@ -572,24 +709,30 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 - [ ] Dodac do `PagerSession` jednoznaczny stan ostatniego naglowka oraz
       sklejanie kontynuacji przed `Data`, z osobnymi polami `cc` i `bcc`.
 - [ ] Rozszerzyc `LetterContent`, `ArchiveHeaders`, szczegoly UI i eksport o
-      UDW bez scalania z DW; zachowac trzy stany `bcc` w archiwum.
-- [ ] Rozszerzyc `ReplyAllPrefill` i wejscie `composeDraft` o osobne `udw`:
-      `Tylko DW` uzywa tylko `cc`, a odpowiedz wszystkim zachowuje `bcc` jako
-      `udw`, bez promowania go do innego pola.
+      UDW bez scalania z DW; zachowac trzy stany `bcc` w magazynie oraz jawnie
+      oddzielic rzut do podgladu od zapisu nowej wiedzy.
+- [ ] Objac `bcc` walidacja archiwum, upsertem, oboma filtrami, kontaktami,
+      pojedynczym i zbiorczym eksportem oraz nazwami plikow. Zaktualizowac
+      wszystkie konstruktory `LetterContent` wykazane przez `tsc`.
 - [ ] Sprawdzic kopie nadawcy i odbiorcow, brak rekonstrukcji UDW, brak
-      automatycznej migracji starych scalonych rekordow, granice body oraz
-      wplyw na archiwum, kontakty, wyszukiwanie, odpowiedzi i eksport.
-- [ ] Uruchomic testy parsera, pagera, archiwum, kontaktow, odpowiedzi,
-      eksportu, UI i pelny zestaw wymagany dla kodu.
+      automatycznej migracji starych scalonych rekordow, biala linie przed
+      `Data`, granice body oraz wplyw na archiwum, kontakty, wyszukiwanie i
+      eksport. Nie wdrazac jeszcze czesciowej odpowiedzi z UDW bez formularza.
+- [ ] Uruchomic testy parsera, pagera, archiwum, kontaktow, eksportu, UI i
+      pelny zestaw wymagany dla kodu.
 - [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
 ### Krok 3: UDW przy tworzeniu listu
 
-- [ ] Dodac wskazane wyzej testy formularza, walidacji, surowej wartosci UDW,
-      transakcji edytora i handlera; sprawdzic ich czerwien lokalnie.
+- [ ] Dodac wskazane wyzej testy formularza, walidacji, odpowiedzi, surowej
+      wartosci UDW, transakcji edytora i handlera; sprawdzic ich czerwien
+      lokalnie.
 - [ ] Dodac niezalezne pole UDW do formularza, walidacji, advisory i handlera,
-      wykorzystujac przygotowany `composeDraft`, bez zmiany dotychczasowego
-      kontraktu `adresat` i `dw`.
+      rozszerzyc `composeDraft` i `ReplyAllPrefill` o `udw` oraz objac wszystkie
+      sciezki czyszczenia i konfliktu asynchronicznego prefill.
+- [ ] Dopuszczyc puste `Do` przy poprawnym DW/UDW, odrzucac trzy puste pola
+      odbiorcow i umozliwic odpowiedz wszystkim z samym `bcc` bez promocji.
+      Zachowac istniejace reguly zwyklych `to`/`cc` i zakresu `Tylko DW`.
 - [ ] Przekazac do `EditorSession` jedna surowa wartosc UDW, wyslac co najwyzej
       jedno `~udw`, poczekac na odpowiedz w liczbie pojedynczej albo mnogiej
       i zatrzymywac niepotwierdzona transakcje przed trescia oraz `**`.
@@ -603,25 +746,39 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 
 - [ ] Dodac testy zmiany skrzynki, zakladki, podwidoku i poznej odpowiedzi.
 - [ ] Sprawdzic ich czerwien lokalnie na starym kodzie.
-- [ ] Wprowadzic jednoznaczny reset swiadomej zmiany kontekstu, obejmujacy
-      pola, stan wyszukiwania, schowki widokow oraz Usuwanie.
-- [ ] Dodac ochrone przed zastosowaniem poznego wyniku wyszukiwania do nowego
-      kontekstu bez utraty poprawnego kontekstu numeracji.
-- [ ] Sprawdzic zachowanie draftu przy rerenderze i odczyt listu w wynikach.
+- [ ] Wprowadzic jednoznaczny reset swiadomej zmiany kontekstu zgodnie z pelna
+      macierza z sekcji 1, ochrona `jumpTo()` i bez kasowania `composeDraft`.
+- [ ] Sprawdzac blokade przed zmiana `activeBox`; odrzuconej zmiany nie
+      kolejkowac i nie wykonywac dla niej ogolnego anulowania transakcji.
+- [ ] Dodac rewizje kontekstu oraz generacje polaczenia i magazynu do
+      wyszukiwania. Rozdzielic obowiazkowe ksiegowanie listingu i idempotentne
+      archiwum od mutacji UI tylko dla aktualnej rewizji.
+- [ ] Obsluzyc rowniez pozny pusty wynik, pozny blad, zmiane generacji i
+      warunkowe czyszczenie zajetosci wylacznie przez wlasciwa operacje.
+- [ ] Sprawdzic zachowanie wszystkich draftow przy rerenderze, otwarciu listu,
+      zwyklej zmianie zakladki oraz zmianie skrzynki.
 - [ ] Uruchomic testy wyszukiwania, filtrow, Usuwania, UI oraz pelny zestaw.
 - [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
 ### Krok 5: usuniecie diagnostyki
 
 - [ ] Oddzielic testy funkcjonalne od odczytu rejestrow diagnostycznych.
-- [ ] Dodac czerwony lokalnie test statyczny obecnosci diagnostyki w zrodle
-      i stabilnym ZIP.
-- [ ] Usunac trzy mechanizmy oraz wszystkie ich wywolania i kontrolki UI.
-- [ ] Zachowac funkcjonalne typy, anulowanie, timery, ETA i podsumowania.
-- [ ] Odbudowac paczke i sprawdzic brak diagnostyki rowniez w jej `index.ts`.
-- [ ] Uruchomic testy transportu, sesji, pobierania, timingu i UI oraz pelny
-      zestaw. Nastepnie potwierdzic CI i wykonac zdalne testy E2E wlasciwe
-      dla zmienionego kodu, bez lokalnej macierzy.
+- [ ] Dodac czerwony lokalnie test statyczny obecnosci diagnostyki w `src`,
+      swiezym `build/arkmail/index.ts` i paczce roboczej w katalogu
+      tymczasowym. Nie nadpisywac historycznego stabilnego ZIP.
+- [ ] Usunac trzy mechanizmy oraz wszystkie ich wywolania i kontrolki UI,
+      w tym starsze rejestry obecne juz w 1.30.25, nie tylko diff debug.
+- [ ] Zachowac funkcjonalne typy, anulowanie, timery, ETA, podsumowania,
+      poprawki debug.2 i istniejace zabezpieczenia wydania.
+- [ ] Usunac pozostalosci prerelease/debug z `scripts/build.js`,
+      `scripts/make_release_zip.py`, `scripts/release.mjs` i
+      `tests/releaseLayout.test.mjs`; dodac negatywny test wersji prerelease.
+- [ ] Zbudowac bundle i paczke robocza, sprawdzic oba pliki paczki oraz brak
+      nowych komend do gry. Nie tworzyc jeszcze nowego stabilnego ZIP.
+- [ ] Uruchomic testy transportu, sesji, pobierania, timingu, release i UI oraz
+      pelny zestaw. Nastepnie potwierdzic CI i wykonac zdalne testy E2E
+      wlasciwe dla zmienionego kodu, bez lokalnej macierzy.
+- [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
 ### Krok 6: lokalne usuwanie jednego aliasu
 
@@ -631,21 +788,35 @@ w jednym commicie. Bez uruchamiania lokalnej macierzy E2E.
 - [ ] Dodac `Usun` pod wspolnym guardem, poprawic opisy i responsywny uklad
       akcji bez wlasnych kolorow i bez zmian na serwerze.
 - [ ] Sprawdzic zachowanie `people`, grup, kontaktow pochodnych, podpowiedzi,
-      trwalosci, ponownego importu i istniejacego czyszczenia wszystkich.
+      ponownego importu i istniejacego czyszczenia wszystkich. Trwalosc
+      potwierdzic przez `flush()` i ponowne otwarcie tego samego backendu.
 - [ ] Uruchomic testy aliasow, ksiazki, kontaktow, UI, stylow i pelny zestaw
       wymagany dla kodu. Nie uruchamiac lokalnej macierzy E2E.
 - [ ] Zapisac testy i poprawke jednym commitem, nastepnie potwierdzic CI.
 
 ### Krok 7: wydanie i zamkniecie dokumentu
 
-- [ ] Ustalic kolejny numer semver na podstawie faktycznie wdrozonego zakresu.
-- [ ] Zbudowac deterministyczna paczke i sprawdzic jej zawartosc oraz SHA-256.
-- [ ] Opublikowac GitHub Release odpowiadajacy najnowszemu kodowi `main`.
-- [ ] Zweryfikowac tag, asset, hash i zgodnosc wydania z `main`.
+- [ ] Potwierdzic, ze wszystkie poprzednie kroki sa na `main` i maja zielone
+      CI. Ustalic kolejny, stabilny numer semver `X.Y.Z` bez prerelease.
+- [ ] Przed commitem wersji usunac ten roboczy dokument, jego test kontrolny
+      oraz wyjatek jego nazwy w `tests/repo-hygiene.test.mjs`. Nie zostawiac
+      tego porzadkowania na commit po release.
+- [ ] Podbic wersje we wszystkich wymaganych miejscach i zbudowac nowy,
+      wersjonowany stabilny ZIP. Historycznych ZIP nie nadpisywac; poprzedni
+      stabilny ZIP usunac z `releases/` zgodnie z testem higieny.
+- [ ] Zbudowac nowa paczke dwukrotnie z tego samego zrodla, porownac SHA-256,
+      sprawdzic dokladnie `index.ts` i `plugin.json`, zgodnosc wersji oraz brak
+      diagnostyki. Uruchomic pelny zestaw przed commitem.
+- [ ] Zapisac ostateczne drzewo jednym commitem, zweryfikowac sciezki i zielone
+      CI. Tag i GitHub Release utworzyc dopiero z tego sprawdzonego HEAD.
+- [ ] Opublikowac `ArkMail vX.Y.Z` z dokladnie jednym assetem
+      `arkmail_X_Y_Z.zip`; hash assetu ma byc identyczny z nowym ZIP w `main`.
+- [ ] Zweryfikowac tag, asset, hash i zgodnosc wydania z najnowszym `main`.
+      Po tagu nie dodawac w tej pracy zadnych commitow, ktore wyprzedzilyby
+      wydanie. Dokument i jego straznik znikaja przed utworzeniem tagu.
 - [ ] Nie wykonywac zadnych dzialan w katalogu pluginow bez osobnego rozkazu.
-- [ ] Po zakonczeniu wszystkich prac usunac ten roboczy dokument, jego test
-      kontrolny oraz wyjatek jego nazwy w `tests/repo-hygiene.test.mjs`
-      w tym samym commicie porzadkujacym.
+      Nie usuwac historycznych tagow ani GitHub Releases debug bez osobnej
+      decyzji.
 
 ## 6. Kryteria zakonczenia
 
